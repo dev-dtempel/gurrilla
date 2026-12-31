@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- Gurrilla, MIT License. All licence texts are at the end of this page. -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<!-- pack:csp -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Gurrilla: Die Tauben haben die Dächer von Krümelstadt besetzt. Füttere sie mit der Brötchenkanone satt.">
+<meta name="theme-color" content="#2a1836">
+<title>Gurrilla</title>
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<canvas id="stage" role="img" aria-label="Gurrilla: ein Geschicklichkeitsspiel, in dem du mit Maus oder Finger Tauben auf den Dächern mit Brötchen fütterst."></canvas>
+<input id="text-field" type="text" aria-label="Dein Name für die Bestenliste" maxlength="10" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done" tabindex="-1">
+<p id="turn">Quer gehalten werden die Tauben größer.</p>
+<p id="error" role="alert" hidden></p>
+<noscript><p class="hint">Gurrilla braucht JavaScript. Bitte aktiviere es und lade die Seite neu.</p></noscript>
+<!-- pack:data -->
+<script type="module" src="./main.js"></script>
+<!-- pack:licences -->
+</body>
+</html>

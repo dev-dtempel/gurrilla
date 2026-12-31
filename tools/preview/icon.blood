@@ -1,0 +1,44 @@
+namespace preview.icon
+
+// The icon of the project: a rebel in front of the evening sky.
+
+priv const SIDE: f32 = 256.0
+
+/// `node tools/preview/render.mjs preview.icon.main assets/icon.svg 256 256`
+pub fn main() fails { std.sys.IoError, NotFound } {
+    let l: draw.List = draw.List.new()
+    l.begin()
+    l.round_rect(0.0, 0.0, SIDE, SIDE, 56.0)
+    l.clip()
+    l.begin()
+    l.rect(0.0, 0.0, SIDE, SIDE)
+    l.fill_linear(0.0, 0.0, 0.0, SIDE, [
+        draw.Stop { at: 0.0, color: draw.palette.SKY_TOP }
+        draw.Stop { at: 0.55, color: draw.palette.SKY_MID }
+        draw.Stop { at: 1.0, color: draw.palette.SKY_LOW }
+    ])
+    l.disc(70.0, 84.0, 40.0, draw.palette.SUN)
+    flock.draw_bird(mut l, rebel(), 0.0, 0.0)
+    provide { std.sys.Host } { preview.save(l)? }
+}
+
+priv fn rebel() -> rules.Bird {
+    rules.Bird {
+        id: 1
+        kind: .Street
+        pose: .Walk
+        plane: .Near
+        x: 105.0
+        y: 182.0
+        vx: 0.0
+        vy: 0.0
+        facing: 1.0
+        cycle: 0.0
+        age: 1.0
+        hp: 1
+        rise: 1.0
+        tilt: 0.0
+        look: 0
+        bulk: 2.25
+    }
+}

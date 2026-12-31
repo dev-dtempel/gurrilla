@@ -1,0 +1,112 @@
+namespace tune
+
+// The music of Gurrilla, composed for the game and played by the band in `synth.blood`: a lazy waltz
+// for the title and a sneaky polka for the round. Both grow from the call of the wood pigeon:
+// short, LONG, short, short, short.
+
+/// One piece: its melody, a reply on bells and per bar two bass notes and a chord of three.
+@derive(Copy)
+pub struct Piece {
+    pub beats_per_minute: f32
+    pub beats_per_bar: u64
+    pub melody: view str
+    pub reply: view str
+    pub harmony: view str
+}
+
+fn waltz() -> Piece {
+    Piece {
+        beats_per_minute: 100.0
+        beats_per_bar: 3
+        melody: "g4:1 c5:2 g4:1 e4:1 f4:1 g4:4 -:2 a4:1 c5:2 a4:1 f4:1 g4:1 e4:4 -:2 f4:1 a4:2 f4:1 d4:1 e4:1 f4:2 b4:2 d5:2 c5:3 b4:1 c5:1 d5:1 d5:4 -:2 g4:1 e5:2 d5:1 c5:1 d5:1 e5:4 -:2 a4:1 f5:2 e5:1 d5:1 e5:1 f5:2 g#4:2 c5:2 e5:3 d5:1 c5:1 g4:1 e5:2 c#5:2 a4:2 d5:2 f5:1 d5:1 b4:2 c5:4 -:2"
+        reply: "-:6 -:2 e6:1 c6:1 g5:2 -:6 -:2 c6:1 g5:1 e5:2 -:6 -:6 -:6 -:2 b5:1 d6:1 g6:2 -:6 -:2 g6:1 e6:1 c6:2 -:6 -:6 -:6 -:6 -:6 -:2 g5:1 c6:1 e6:2"
+        harmony: "c2 g2 e4 g4 c5  c2 g2 e4 g4 c5  f2 c2 f4 a4 c5  c2 g2 e4 g4 c5  d2 a2 f4 a4 d5  g2 d2 f4 g4 b4  a2 e2 e4 a4 c5  g2 d2 f4 g4 b4  c2 g2 e4 g4 c5  c2 g2 e4 g4 a#4  f2 c2 f4 a4 c5  f2 c2 f4 g#4 c5  c2 g2 e4 g4 c5  a2 e2 e4 g4 c#5  d2 g2 f4 a4 b4  c2 g2 e4 g4 c5"
+    }
+}
+
+fn polka() -> Piece {
+    Piece {
+        beats_per_minute: 138.0
+        beats_per_bar: 4
+        melody: "e5:1 a5:2 e5:1 c5:1 d5:1 -:2 e5:1 c5:2 a4:1 b4:1 c5:1 -:2 f5:1 d5:2 a4:1 d5:1 f5:1 -:2 e5:1 b4:2 g#4:1 b4:1 e5:1 -:2 e5:1 a5:2 e5:1 c5:1 d5:1 e5:2 g5:1 e5:2 c5:1 d5:1 e5:1 -:2 f5:1 e5:1 d5:1 c5:1 b4:1 c5:1 d5:1 b4:1 a4:3 -:3 e5:1 g#5:1 a5:2 c6:1 a5:1 f5:2 a5:2 g5:2 e5:1 g5:1 c5:3 e5:1 d5:1 e5:1 f5:1 d5:1 b4:2 g4:2 c5:1 e5:1 g5:1 e5:1 c5:2 -:2 a5:2 c6:1 a5:1 f5:2 d5:2 g#5:2 b5:1 g#5:1 e5:2 d5:2 c5:1 e5:1 a5:2 f5:1 d5:1 b4:2 g#4:1 b4:1 e5:1 g#4:1 a4:2 -:2"
+        reply: "-:6 a6:1 e6:1 -:6 a6:1 c6:1 -:6 f6:1 a6:1 -:6 e6:1 g#6:1 -:8 -:6 g6:1 c6:1 -:8 -:4 a5:1 e6:1 -:2 -:8 -:8 -:8 -:6 c6:1 g6:1 -:8 -:8 -:8 -:6 e6:1 a6:1"
+        harmony: "a2 e2 a4 c5 e5  a2 e2 a4 c5 e5  d2 a2 a4 d5 f5  e2 b2 g#4 b4 e5  a2 e2 a4 c5 e5  c2 g2 g4 c5 e5  d2 e2 g#4 b4 d5  a2 e2 a4 c5 e5  f2 c2 a4 c5 f5  c2 g2 g4 c5 e5  g2 d2 g4 b4 d5  c2 g2 g4 c5 e5  f2 d2 a4 c5 f5  e2 b2 g#4 b4 e5  a2 d2 a4 c5 f5  e2 a2 g#4 b4 e5"
+    }
+}
+
+const TUBA: Shape = Shape { level: 0.62, attack: 0.012, fall: 0.34, release: 0.06, vibrato: 0.0, spread: 0.0 }
+const SQUEEZE: Shape = Shape { level: 0.12, attack: 0.018, fall: 0.0, release: 0.05, vibrato: 0.0, spread: 0.006 }
+const OCARINA: Shape = Shape { level: 0.36, attack: 0.035, fall: 0.0, release: 0.09, vibrato: 0.006, spread: 0.0 }
+const REED: Shape = Shape { level: 0.27, attack: 0.014, fall: 0.7, release: 0.05, vibrato: 0.003, spread: 0.0 }
+const BELLS: Shape = Shape { level: 0.13, attack: 0.002, fall: 0.22, release: 0.35, vibrato: 0.0, spread: 0.0 }
+
+/// Samples of a piece at `RATE`.
+pub fn Piece.samples(p: Piece) -> u64 {
+    let beats: f32 = 0.0
+    for note in read(p.melody) { beats += note.length }
+    (beats * 60.0 / p.beats_per_minute * RATE).to_u64()
+}
+
+/// Renders a piece into `out` and returns its length in samples. A buffer that is too small stays
+/// untouched. Part 0 is the title waltz, any other part the polka of the round.
+pub fn render(part: u32, mut out: [f32]) -> u64 {
+    let p: Piece = if part == 0 { waltz() } else { polka() }
+    let n: u64 = p.samples()
+    if out.len() < n { return n }
+    for i in 0..n { out[i] = 0.0 }
+    play_melody(mut out[0..n], p, part == 0)
+    play_harmony(mut out[0..n], p)
+    play_brushes(mut out[0..n], p)
+    level(mut out[0..n], 0.8)
+    n
+}
+
+fn play_melody(mut out: [f32], p: Piece, lazy: bool) {
+    let beat: f32 = 60.0 / p.beats_per_minute
+    let voice: Vec<f32> = if lazy { wave([1.0, 0.1, 0.05]) } else { wave([1.0, 0.08, 0.5, 0.05, 0.24, 0.0, 0.1]) }
+    let shape: Shape = if lazy { OCARINA } else { REED }
+    let share: f32 = if lazy { 0.92 } else { 0.72 }
+    for note in read(p.melody) {
+        play(mut out, voice, shape, note.at * beat, note.length * beat * share, note.pitch)
+    }
+    let bells: Vec<f32> = wave([1.0, 0.0, 0.35, 0.0, 0.0, 0.12])
+    for note in read(p.reply) {
+        play(mut out, bells, BELLS, note.at * beat, note.length * beat, note.pitch)
+    }
+}
+
+/// Bass on the first beat of a bar and, in the polka, its fifth on the third; chords in between.
+fn play_harmony(mut out: [f32], p: Piece) {
+    let beat: f32 = 60.0 / p.beats_per_minute
+    let tuba: Vec<f32> = wave([1.0, 0.5, 0.24, 0.1, 0.05])
+    let reeds: Vec<f32> = wave([1.0, 0.62, 0.4, 0.3, 0.18, 0.12, 0.08, 0.05])
+    let tones: Vec<Note> = read(p.harmony)
+    for bar in 0..tones.len() / 5 {
+        let first: f32 = (bar * p.beats_per_bar).to_f32()
+        for b in 0..p.beats_per_bar {
+            let at: f32 = (first + b.to_f32()) * beat
+            let is_bass: bool = b == 0 || (p.beats_per_bar == 4 && b == 2)
+            if is_bass {
+                play(mut out, tuba, TUBA, at, beat * 0.7, tones[bar * 5 + b / 2].pitch)
+            } else {
+                for k in 2..5 {
+                    play(mut out, reeds, SQUEEZE, at, beat * 0.34, tones[bar * 5 + k].pitch)
+                }
+            }
+        }
+    }
+}
+
+/// Brushes on every beat, stronger after the bass, with a soft offbeat in the polka.
+fn play_brushes(mut out: [f32], p: Piece) {
+    let beat: f32 = 60.0 / p.beats_per_minute
+    let noise: u32 = 2463534242
+    let beats: u64 = (out.len().to_f32() / RATE / beat + 0.5).to_u64()
+    for b in 0..beats {
+        let at: f32 = b.to_f32() * beat
+        let in_bar: u64 = b % p.beats_per_bar
+        let after_bass: bool = in_bar == 1 || in_bar == 3
+        brush(mut out, at, if after_bass { 0.03 } else { 0.014 }, if after_bass { 0.13 } else { 0.05 }, mut noise)
+        if p.beats_per_bar == 4 { brush(mut out, at + beat * 0.5, 0.01, 0.045, mut noise) }
+    }
+}

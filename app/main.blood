@@ -1,0 +1,5 @@
+namespace gurrilla
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("Gurrilla runs in the browser: see README.md for the build.\n")?
+}

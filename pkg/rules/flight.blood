@@ -1,0 +1,151 @@
+namespace rules
+
+// How pigeons move: flyers cross the sky on a gentle sine path, walkers strut along their ridge,
+// peekers rise from behind the skyline and stuffed pigeons tumble out of the picture.
+
+priv const RISE_S: f32 = 0.35
+priv const SINK_S: f32 = 0.3
+priv const GRAVITY: f32 = 950.0
+priv const TUMBLE_VY: f32 = -190.0
+priv const PUSH: f32 = 70.0
+priv const STEP_RATE: f32 = 2.0
+priv const GENERAL_S: f32 = 16.0
+priv const LEAVE_MARGIN: f32 = 300.0
+
+/// Moves every pigeon by `dt` seconds of pigeon time and drops the ones that left the stage.
+priv fn move_birds(mut w: World, dt: f32) {
+    let keep: u64 = 0
+    for i in 0..w.birds.len() {
+        if advance(mut w, i, dt) {
+            w.birds[keep] = w.birds[i]
+            w.notes[keep] = w.notes[i]
+            keep += 1
+        }
+    }
+    w.birds.truncate(keep)
+    w.notes.truncate(keep)
+}
+
+/// Advances pigeon `i`; false when it has left the stage for good.
+priv fn advance(mut w: World, i: u64, dt: f32) -> bool {
+    let b = w.birds[i]
+    let n = w.notes[i]
+    match b.pose {
+        .Fly => fly(mut w, i, b, n, dt)
+        .Walk => walk(mut w, i, b, n, dt)
+        .Peek => peek(mut w, i, b, n, dt)
+        .Stuffed => tumble(mut w, i, b, n, dt)
+    }
+}
+
+/// Crosses the plane straight ahead while the body rides up and down on a sine wave.
+priv fn fly(mut w: World, i: u64, b: Bird, n: Note, dt: f32) -> bool {
+    let phase = n.phase + n.freq * dt
+    let wave = n.amp * (std.f32.sin(phase) - std.f32.sin(n.phase))
+    let vx = if b.kind == .General { general_vx(w, b) } else { b.vx }
+    w.birds[i].x = b.x + vx * dt
+    w.birds[i].y = b.y + wave + band_pull(b, dt)
+    w.birds[i].vx = vx
+    w.birds[i].facing = if vx < 0.0 { -1.0 } else { 1.0 }
+    w.birds[i].age = b.age + dt
+    w.birds[i].cycle = b.cycle + BEATS * dt
+    w.notes[i].phase = phase
+    let x = w.birds[i].x
+    x > -LEAVE_MARGIN && x < b.plane.width() + LEAVE_MARGIN
+}
+
+/// The general turns at the borders of the view for a while, then keeps going and leaves.
+priv fn general_vx(w: World, b: Bird) -> f32 {
+    if b.age >= GENERAL_S { return b.vx }
+    if b.x < w.cam + 90.0 && b.vx < 0.0 { return -b.vx }
+    if b.x > w.cam + w.view_w - 90.0 && b.vx > 0.0 { return -b.vx }
+    b.vx
+}
+
+/// Flyers that started low or high drift into their plane's band of sky.
+priv fn band_pull(b: Bird, dt: f32) -> f32 {
+    let lo = if b.kind == .General { 170.0 } else { band_lo(b.plane) }
+    let hi = if b.kind == .General { 360.0 } else { band_hi(b.plane) }
+    let want = std.f32.clamp(b.y, lo, hi)
+    (want - b.y) * std.f32.min(1.0, dt * 2.0)
+}
+
+/// Struts along the ridge, turns at its ends and takes off when `span` seconds are over.
+priv fn walk(mut w: World, i: u64, b: Bird, n: Note, dt: f32) -> bool {
+    let x = std.f32.clamp(b.x + b.vx * dt, n.x0, n.x1)
+    let vx = if x <= n.x0 {
+        b.vx.abs()
+    } else if x >= n.x1 {
+        -b.vx.abs()
+    } else {
+        b.vx
+    }
+    w.birds[i].x = x
+    w.birds[i].vx = vx
+    w.birds[i].facing = if vx < 0.0 { -1.0 } else { 1.0 }
+    w.birds[i].y = n.top - 30.0 * b.size()
+    w.birds[i].age = b.age + dt
+    w.birds[i].cycle = b.cycle + STEP_RATE * dt
+    if b.age + dt >= n.span { take_off(mut w, i) }
+    true
+}
+
+/// Rises within `RISE_S`, looks around for `span` seconds and sinks again.
+priv fn peek(mut w: World, i: u64, b: Bird, n: Note, dt: f32) -> bool {
+    let age = b.age + dt
+    let up = age - RISE_S
+    let rise = if age < RISE_S {
+        age / RISE_S
+    } else if up < n.span {
+        1.0
+    } else {
+        1.0 - (up - n.span) / SINK_S
+    }
+    if rise <= 0.0 { return false }
+    w.birds[i].age = age
+    w.birds[i].rise = rise
+    w.birds[i].y = n.top + (60.0 - 82.0 * rise) * b.size()
+    if rise < 1.0 { return true }
+    w.birds[i].cycle = b.cycle + dt / n.span
+    if w.rng.unit_f32() < dt * 1.5 { w.birds[i].facing = -b.facing }
+    true
+}
+
+/// Falls with the roll in its beak, spinning, until it is below the stage.
+priv fn tumble(mut w: World, i: u64, b: Bird, n: Note, dt: f32) -> bool {
+    let vy = b.vy + GRAVITY * dt
+    w.birds[i].x = b.x + b.vx * dt
+    w.birds[i].y = b.y + vy * dt
+    w.birds[i].vy = vy
+    w.birds[i].tilt = b.tilt + n.spin * dt
+    w.birds[i].age = b.age + dt
+    w.birds[i].cycle = b.cycle + BEATS * dt
+    w.birds[i].y < STAGE_H + 80.0
+}
+
+/// Turns a walker or a peeker into a flyer where it stands.
+priv fn take_off(mut w: World, i: u64) {
+    let b = w.birds[i]
+    if b.pose == .Fly || b.pose == .Stuffed { return }
+    let facing = if b.facing < 0.0 { -1.0 } else { 1.0 }
+    let speed = w.rng.range_f32(fly_lo(b.plane), fly_hi(b.plane))
+    w.birds[i].pose = .Fly
+    w.birds[i].age = 0.0
+    w.birds[i].rise = 1.0
+    w.birds[i].vx = facing * speed
+    let amp = w.rng.range_f32(10.0, 22.0)
+    let freq = w.rng.range_f32(1.2, 2.0)
+    w.notes[i].amp = amp
+    w.notes[i].freq = freq
+}
+
+/// Gets a roll: a small push onwards, then down it goes.
+priv fn stuff(mut w: World, i: u64) {
+    let b = w.birds[i]
+    let spin = w.rng.range_f32(4.0, 7.0)
+    w.birds[i].pose = .Stuffed
+    w.birds[i].vx = b.facing * PUSH
+    w.birds[i].vy = TUMBLE_VY
+    w.birds[i].rise = 1.0
+    w.notes[i].spin = b.facing * spin
+}

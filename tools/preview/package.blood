@@ -1,0 +1,11 @@
+Package {
+    name: "preview"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "draw" }
+        Dep { name: "letter" }
+        Dep { name: "rules" }
+        Dep { name: "flock" }
+        Dep { name: "scene" }
+    ]
+}

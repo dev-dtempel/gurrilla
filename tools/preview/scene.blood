@@ -1,0 +1,187 @@
+namespace preview.scene
+
+priv fn fresh_props(hit_mid: bool) -> Vec<rules.Prop> {
+    let out: Vec<rules.Prop> = []
+    for p in rules.PROPS {
+        let since: f32 = if hit_mid && (p.kind is .Vane | .Basket) { 0.35 } else { 1000.0 }
+        out.push(rules.Prop { since, ..p })
+    }
+    out
+}
+
+priv fn draw_panel(
+    mut l: draw.List,
+    y_off: f32,
+    view_w: f32,
+    cam: f32,
+    dusk: f32,
+    clock: f32,
+    props: Vec<rules.Prop>,
+) {
+    l.save()
+    l.translate(0.0, y_off)
+    l.begin()
+    l.rect(0.0, 0.0, view_w, 720.0)
+    l.clip()
+    scene.draw_sky(mut l, view_w, cam, dusk, clock)
+    scene.draw_plane(mut l, .Far, view_w, cam, dusk, clock)
+    scene.draw_props(mut l, .Far, props, cam, dusk, clock)
+    scene.draw_plane(mut l, .Mid, view_w, cam, dusk, clock)
+    scene.draw_props(mut l, .Mid, props, cam, dusk, clock)
+    scene.draw_plane(mut l, .Near, view_w, cam, dusk, clock)
+    scene.draw_props(mut l, .Near, props, cam, dusk, clock)
+    scene.draw_air(mut l, view_w, dusk, clock)
+    l.restore()
+}
+
+/// Renders three 1280x720 views at golden hour, sunset twilight and night across the panorama.
+/// `node tools/preview/render.mjs preview.scene.main scene.png 1280 2160`
+pub fn main() fails { std.sys.IoError, NotFound } {
+    let l: draw.List = draw.List.new()
+    scene.record_layers(mut l)
+    let idle: Vec<rules.Prop> = fresh_props(false)
+    let active: Vec<rules.Prop> = fresh_props(true)
+    draw_panel(mut l, 0.0, 1280.0, 160.0, 0.0, 1.5, idle)
+    draw_panel(mut l, 720.0, 1280.0, 1020.0, 0.50, 4.8, active)
+    draw_panel(mut l, 1440.0, 1280.0, 1880.0, 0.94, 8.2, idle)
+    provide { std.sys.Host } { preview.save(l)? }
+}
+
+namespace preview.scene.contract
+
+priv fn mark_plane_contract(mut l: draw.List, target: Option<rules.Plane>) {
+    let red: u32 = draw.rgb(0xff2233)
+    let cyan: u32 = draw.rgb(0x00e5ff)
+    let gold: u32 = draw.rgb(0xffdd00)
+    // Thin red lines for ridges.
+    for r in rules.RIDGES {
+        let show: bool = match target {
+            .Some(pl) => r.plane == pl
+            .None => true
+        }
+        if show {
+            l.segment(r.x0, r.top, r.x1, r.top, red, 2.2)
+            l.segment(r.x0, r.top - 10.0, r.x0, r.top + 10.0, red, 1.6)
+            l.segment(r.x1, r.top - 10.0, r.x1, r.top + 10.0, red, 1.6)
+        }
+    }
+    // Marks for perches: horizontal top bar across x +- 55 * scale and vertical depth 150 * scale.
+    for p in rules.PERCHES {
+        let show: bool = match target {
+            .Some(pl) => p.plane == pl
+            .None => true
+        }
+        if show {
+            let hw: f32 = 55.0 * p.plane.scale()
+            let dp: f32 = 150.0 * p.plane.scale()
+            l.segment(p.x - hw, p.top, p.x + hw, p.top, cyan, 2.2)
+            l.segment(p.x, p.top - 16.0, p.x, p.top + dp, draw.with_alpha(cyan, 0.65), 1.6)
+            l.disc(p.x, p.top, 4.0, cyan)
+        }
+    }
+    // Circles and crosshairs for props.
+    for pr in rules.PROPS {
+        let show: bool = match target {
+            .Some(pl) => pr.plane == pl
+            .None => true
+        }
+        if show {
+            l.ring(pr.x, pr.y, pr.r, gold, 2.2)
+            l.segment(pr.x - 10.0, pr.y, pr.x + 10.0, pr.y, gold, 1.6)
+            l.segment(pr.x, pr.y - 10.0, pr.x, pr.y + 10.0, gold, 1.6)
+        }
+    }
+}
+
+priv fn plane_strip(mut l: draw.List, y_off: f32, plane: rules.Plane, props: Vec<rules.Prop>) {
+    l.save()
+    l.translate(0.0, y_off)
+    // Contrast backdrop so any accidental bottom gap or sky obstruction stands out immediately.
+    l.bar(0.0, 0.0, 3200.0, 720.0, draw.rgb(0x1b2432))
+    l.bar(0.0, 0.0, plane.width(), 720.0, draw.rgb(0x28364a))
+    scene.draw_plane(mut l, plane, 3200.0, 0.0, 0.0, 0.3)
+    scene.draw_props(mut l, plane, props, 0.0, 0.0, 0.3)
+    mark_plane_contract(mut l, .Some(plane))
+    l.restore()
+}
+
+/// Top strip: Far (2440) + Far contract; Middle strip: Mid (2820) + Mid contract;
+/// Bottom strip: Full 3200 wide scene + Near plane with ridges, perches and props of all planes.
+/// `node tools/preview/render.mjs preview.scene.contract.main contract.png 3200 2160`
+pub fn main() fails { std.sys.IoError, NotFound } {
+    let l: draw.List = draw.List.new()
+    scene.record_layers(mut l)
+    let props: Vec<rules.Prop> = []
+    for p in rules.PROPS { props.push(p) }
+    plane_strip(mut l, 0.0, .Far, props)
+    plane_strip(mut l, 720.0, .Mid, props)
+    l.save()
+    l.translate(0.0, 1440.0)
+    scene.draw_sky(mut l, 3200.0, 0.0, 0.0, 1.0)
+    scene.draw_plane(mut l, .Far, 3200.0, 0.0, 0.0, 1.0)
+    scene.draw_props(mut l, .Far, props, 0.0, 0.0, 1.0)
+    scene.draw_plane(mut l, .Mid, 3200.0, 0.0, 0.0, 1.0)
+    scene.draw_props(mut l, .Mid, props, 0.0, 0.0, 1.0)
+    scene.draw_plane(mut l, .Near, 3200.0, 0.0, 0.0, 1.0)
+    scene.draw_props(mut l, .Near, props, 0.0, 0.0, 1.0)
+    scene.draw_air(mut l, 3200.0, 0.0, 1.0)
+    mark_plane_contract(mut l, .None)
+    l.restore()
+    provide { std.sys.Host } { preview.save(l)? }
+}
+
+namespace preview.scene.vane
+
+priv fn vane_card(
+    mut l: draw.List,
+    ox: f32,
+    oy: f32,
+    zoom: f32,
+    uses: u32,
+    since: f32,
+    clock: f32,
+    label: str,
+) {
+    l.save()
+    l.translate(ox, oy)
+    l.begin()
+    l.rect(0.0, 0.0, 300.0, 300.0)
+    l.clip()
+    l.save()
+    l.scale(zoom, zoom)
+    l.translate(-(960.0 - 150.0 / zoom), -(316.0 - 140.0 / zoom))
+    scene.draw_sky(mut l, 1280.0, 0.0, 0.1, clock)
+    scene.draw_plane(mut l, .Mid, 1280.0, 0.0, 0.1, clock)
+    let p: rules.Prop = rules.Prop {
+        kind: .Vane
+        plane: .Mid
+        x: 960.0
+        y: 316.0
+        r: 28.0
+        uses
+        since
+    }
+    let ps: Vec<rules.Prop> = [p]
+    scene.draw_props(mut l, .Mid, ps, 0.0, 0.1, clock)
+    l.ring(960.0, 316.0, 28.0, draw.with_alpha(draw.palette.TOMATO, 0.55), 1.0)
+    l.restore()
+    l.bar(0.0, 264.0, 300.0, 36.0, draw.with_alpha(draw.palette.INK, 0.72))
+    letter.write(mut l, label, 150.0, 290.0, 18.0, 3.0, draw.palette.CREAM, .Center)
+    l.restore()
+}
+
+/// Shows the weather cat vane in its three states (idle, spinning, used up) enlarged and at 1:1.
+pub fn main() fails { std.sys.IoError, NotFound } {
+    let l: draw.List = draw.List.new()
+    scene.record_layers(mut l)
+    l.bar(0.0, 0.0, 900.0, 600.0, draw.palette.INK)
+    // Top row: 3x close-up of idle (with glint), spinning mid-turn, and used up.
+    vane_card(mut l, 0.0, 0.0, 3.2, 3, 1000.0, 2.25, "IDLE 3X")
+    vane_card(mut l, 300.0, 0.0, 3.2, 2, 0.42, 2.6, "SPINNING 3X")
+    vane_card(mut l, 600.0, 0.0, 3.2, 0, 12.0, 3.0, "USED UP 3X")
+    // Bottom row: real 1:1 stage scale so readability at ~45 units wide is verified directly.
+    vane_card(mut l, 0.0, 300.0, 1.0, 3, 1000.0, 2.25, "IDLE 1:1")
+    vane_card(mut l, 300.0, 300.0, 1.0, 2, 0.42, 2.6, "SPINNING 1:1")
+    vane_card(mut l, 600.0, 300.0, 1.0, 0, 12.0, 3.0, "USED UP 1:1")
+    provide { std.sys.Host } { preview.save(l)? }
+}

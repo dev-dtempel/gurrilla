@@ -1,0 +1,112 @@
+namespace tune
+
+// A small band of wavetable instruments. Notes that ring past the end of a piece wrap around to its
+// start, so every piece loops without a seam.
+
+pub const RATE: f32 = 32000.0
+
+const TABLE: u64 = 2048
+const TABLE_F: f32 = 2048.0
+
+/// One period of a tone built from its overtones, scaled to a peak of 1.
+pub fn wave(overtones: [f32]) -> Vec<f32> {
+    let table: Vec<f32> = Vec.filled(TABLE, 0.0)
+    let peak: f32 = 0.001
+    for i in 0..TABLE {
+        let angle: f32 = i.to_f32() / TABLE_F * std.f32.TAU
+        let sum: f32 = 0.0
+        for h in 0..overtones.len() {
+            sum += overtones[h] * std.f32.sin(angle * (h + 1).to_f32())
+        }
+        table[i] = sum
+        peak = std.f32.max(peak, std.f32.abs(sum))
+    }
+    for i in 0..TABLE {
+        table[i] = table[i] / peak
+    }
+    table
+}
+
+/// How notes of an instrument swell and die away. Times are in seconds.
+@derive(Copy)
+pub struct Shape {
+    pub level: f32
+    pub attack: f32
+    /// Time in which a held note sinks to a third; 0 holds it.
+    pub fall: f32
+    pub release: f32
+    /// Depth of the vibrato as a share of the pitch.
+    pub vibrato: f32
+    /// Detuning of a second, beating voice as a share of the pitch; 0 for a single voice.
+    pub spread: f32
+}
+
+/// Frequency of a MIDI note number in hertz.
+pub fn hertz(pitch: f32) -> f32 { 440.0 * std.f32.exp2((pitch - 69.0) / 12.0) }
+
+/// Adds one note. `start` and `length` are in seconds.
+pub fn play(mut out: [f32], table: [f32], s: Shape, start: f32, length: f32, pitch: f32) {
+    if pitch <= 0.0 || out.len() == 0 { return }
+    let step: f32 = hertz(pitch) / RATE * TABLE_F
+    let held: f32 = length * RATE
+    let attack: f32 = s.attack * RATE + 1.0
+    let release: f32 = s.release * RATE + 1.0
+    let sink: f32 = if s.fall > 0.0 { std.f32.exp(-1.0 / (s.fall * RATE)) } else { 1.0 }
+    let wobble: f32 = 5.4 / RATE * TABLE_F
+    let one: f32 = 0.0
+    let two: f32 = 0.0
+    let slow: f32 = 0.0
+    let level: f32 = s.level
+    let at: u64 = (start * RATE).to_u64() % out.len()
+    for i in 0..(held + release).to_u64() {
+        let t: f32 = i.to_f32()
+        let gain: f32 = level * std.f32.min(t / attack, 1.0)
+        if t > held { gain *= 1.0 - (t - held) / release }
+        let bend: f32 = 1.0 + s.vibrato * table_at(table, slow) * std.f32.min(t / 9000.0, 1.0)
+        let v: f32 = table_at(table, one)
+        if s.spread > 0.0 { v = (v + table_at(table, two)) * 0.6 }
+        out[at] += v * gain
+        one = turn(one + step * bend)
+        two = turn(two + step * bend * (1.0 + s.spread))
+        slow = turn(slow + wobble)
+        level *= sink
+        at += 1
+        if at == out.len() { at = 0 }
+    }
+}
+
+fn turn(phase: f32) -> f32 { if phase >= TABLE_F { phase - TABLE_F } else { phase } }
+
+fn table_at(table: [f32], phase: f32) -> f32 {
+    let i: u64 = phase.to_u64() % TABLE
+    let share: f32 = phase - i.to_f32()
+    table[i] * (1.0 - share) + table[(i + 1) % TABLE] * share
+}
+
+/// Adds a short burst of brushed noise. `seconds` is the time it takes to die away.
+pub fn brush(mut out: [f32], start: f32, seconds: f32, level: f32, mut noise: u32) {
+    if out.len() == 0 { return }
+    let at: u64 = (start * RATE).to_u64() % out.len()
+    let sink: f32 = std.f32.exp(-1.0 / (seconds * RATE))
+    let gain: f32 = level
+    let before: f32 = 0.0
+    for _ in 0..(seconds * 6.0 * RATE).to_u64() {
+        noise = noise ^ (noise << 13)
+        noise = noise ^ (noise >> 17)
+        noise = noise ^ (noise << 5)
+        let v: f32 = (noise >> 8).to_f32() / 8388608.0 - 1.0
+        out[at] += (v - before) * gain * 0.5
+        before = v
+        gain *= sink
+        at += 1
+        if at == out.len() { at = 0 }
+    }
+}
+
+/// Scales a piece to a peak of `peak`.
+pub fn level(mut out: [f32], peak: f32) {
+    let top: f32 = 0.0001
+    for i in 0..out.len() { top = std.f32.max(top, std.f32.abs(out[i])) }
+    let gain: f32 = peak / top
+    for i in 0..out.len() { out[i] = out[i] * gain }
+}

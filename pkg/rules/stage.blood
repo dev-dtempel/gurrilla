@@ -1,0 +1,64 @@
+namespace rules
+
+// The town of Krümelstadt as the rules see it: where pigeons hide, strut and which props can be
+// hit. `scene` paints houses that fit these numbers.
+
+/// A place where a pigeon can hide behind the skyline of its plane. The scenery is opaque from
+/// `top` downwards and open sky or a farther plane above it.
+@derive(Copy)
+pub struct Perch {
+    pub plane: Plane
+    pub x: f32
+    pub top: f32
+}
+
+/// A straight walkable edge from `x0` to `x1` whose surface lies at `top`.
+@derive(Copy)
+pub struct Ridge {
+    pub plane: Plane
+    pub x0: f32
+    pub x1: f32
+    pub top: f32
+}
+
+pub const PERCHES: [Perch; 18] = [
+    Perch { plane: .Far, x: 150.0, top: 330.0 },
+    Perch { plane: .Far, x: 700.0, top: 318.0 },
+    Perch { plane: .Far, x: 960.0, top: 338.0 },
+    Perch { plane: .Far, x: 1330.0, top: 325.0 },
+    Perch { plane: .Far, x: 2000.0, top: 330.0 },
+    Perch { plane: .Far, x: 2280.0, top: 345.0 },
+    Perch { plane: .Mid, x: 80.0, top: 402.0 },
+    Perch { plane: .Mid, x: 680.0, top: 372.0 },
+    Perch { plane: .Mid, x: 1250.0, top: 405.0 },
+    Perch { plane: .Mid, x: 1930.0, top: 385.0 },
+    Perch { plane: .Mid, x: 2700.0, top: 398.0 },
+    Perch { plane: .Near, x: 270.0, top: 560.0 },
+    Perch { plane: .Near, x: 560.0, top: 476.0 },
+    Perch { plane: .Near, x: 1165.0, top: 462.0 },
+    Perch { plane: .Near, x: 1500.0, top: 575.0 },
+    Perch { plane: .Near, x: 1805.0, top: 486.0 },
+    Perch { plane: .Near, x: 2450.0, top: 470.0 },
+    Perch { plane: .Near, x: 2850.0, top: 555.0 },
+]
+
+pub const RIDGES: [Ridge; 10] = [
+    Ridge { plane: .Far, x0: 220.0, x1: 620.0, top: 352.0 },
+    Ridge { plane: .Far, x0: 1420.0, x1: 1900.0, top: 342.0 },
+    Ridge { plane: .Mid, x0: 150.0, x1: 540.0, top: 432.0 },
+    Ridge { plane: .Mid, x0: 780.0, x1: 1140.0, top: 398.0 },
+    Ridge { plane: .Mid, x0: 1400.0, x1: 1800.0, top: 442.0 },
+    Ridge { plane: .Mid, x0: 2100.0, x1: 2580.0, top: 412.0 },
+    Ridge { plane: .Near, x0: 40.0, x1: 480.0, top: 560.0 },
+    Ridge { plane: .Near, x0: 660.0, x1: 1040.0, top: 506.0 },
+    Ridge { plane: .Near, x0: 1290.0, x1: 1700.0, top: 575.0 },
+    Ridge { plane: .Near, x0: 1910.0, x1: 2330.0, top: 522.0 },
+]
+
+/// The props of a fresh round.
+pub const PROPS: [Prop; 4] = [
+    Prop { kind: .Clock, plane: .Far, x: 1150.0, y: 196.0, r: 34.0, uses: 1, since: 1000.0 },
+    Prop { kind: .Vane, plane: .Mid, x: 960.0, y: 316.0, r: 28.0, uses: 3, since: 1000.0 },
+    Prop { kind: .Laundry, plane: .Near, x: 1500.0, y: 470.0, r: 62.0, uses: 1, since: 1000.0 },
+    Prop { kind: .Basket, plane: .Near, x: 2215.0, y: 372.0, r: 44.0, uses: 2, since: 1000.0 },
+]

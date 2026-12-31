@@ -1,0 +1,168 @@
+namespace scene
+
+@derive(Copy)
+priv struct LayerInfo {
+    pub id: u32
+    pub w: f32
+    pub h: f32
+}
+
+priv struct Audit {
+    pub ops: u64
+    pub save_depth: i32
+    pub min_save: i32
+    pub open_layer: bool
+    pub layers: Vec<LayerInfo>
+}
+
+priv fn step_words(words: Vec<u32>, i: u64) -> u64 {
+    let op: u32 = words[i]
+    if op == draw.OP_SAVE || op == draw.OP_RESTORE || op == draw.OP_BEGIN { return 1 }
+    if op == draw.OP_CLOSE || op == draw.OP_LAYER_END || op == draw.OP_CLIP { return 1 }
+    if op == draw.OP_ROTATE || op == draw.OP_ALPHA || op == draw.OP_FILL || op == draw.OP_BLEND { return 2 }
+    if op == draw.OP_TRANSLATE || op == draw.OP_SCALE || op == draw.OP_MOVE { return 3 }
+    if op == draw.OP_LINE || op == draw.OP_STROKE { return 3 }
+    if op == draw.OP_LAYER_BEGIN || op == draw.OP_LAYER_DRAW { return 4 }
+    if op == draw.OP_QUAD || op == draw.OP_RECT { return 5 }
+    if op == draw.OP_ROUND_RECT { return 6 }
+    if op == draw.OP_CUBIC { return 7 }
+    if op == draw.OP_ELLIPSE { return 8 }
+    if op == draw.OP_FILL_LINEAR || op == draw.OP_FILL_RADIAL {
+        return 6 + words[i + 5].to_u64() * 2
+    }
+    0
+}
+
+priv fn audit_list(l: draw.List) -> Audit {
+    let ops: u64 = 0
+    let save_depth: i32 = 0
+    let min_save: i32 = 0
+    let open_layer: bool = false
+    let layers: Vec<LayerInfo> = []
+    let i: u64 = 0
+    while i < l.words.len() {
+        let op: u32 = l.words[i]
+        if op == draw.OP_SAVE {
+            save_depth += 1
+        } else if op == draw.OP_RESTORE {
+            save_depth -= 1
+            if save_depth < min_save { min_save = save_depth }
+        } else if op == draw.OP_LAYER_BEGIN {
+            assert !open_layer
+            open_layer = true
+            layers.push(LayerInfo {
+                id: l.words[i + 1]
+                w: std.f32.from_bits(l.words[i + 2])
+                h: std.f32.from_bits(l.words[i + 3])
+            })
+        } else if op == draw.OP_LAYER_END {
+            assert open_layer
+            open_layer = false
+        }
+        let step: u64 = step_words(l.words, i)
+        assert step > 0
+        ops += 1
+        i += step
+    }
+    assert i == l.words.len()
+    Audit { ops, save_depth, min_save, open_layer, layers }
+}
+
+priv fn sample_props(uses: u32, since: f32) -> Vec<rules.Prop> {
+    let out: Vec<rules.Prop> = []
+    for p in rules.PROPS {
+        out.push(rules.Prop { uses, since, ..p })
+    }
+    out
+}
+
+test "record_layers opens documented layer ids with exact plane sizes and closes all" {
+    let l: draw.List = draw.List.new()
+    record_layers(mut l)
+    let a: Audit = audit_list(l)
+    assert !a.open_layer
+    assert a.save_depth == 0
+    assert a.min_save == 0
+    assert a.layers.len() == 9
+
+    let far_w: f32 = rules.Plane.Far.width()
+    let mid_w: f32 = rules.Plane.Mid.width()
+    let near_w: f32 = rules.Plane.Near.width()
+    let expected_ids: [u32; 9] = [
+        LAYER_FAR, LAYER_MID, LAYER_NEAR,
+        LIGHTS_FAR, LIGHTS_MID, LIGHTS_NEAR,
+        NIGHT_FAR, NIGHT_MID, NIGHT_NEAR,
+    ]
+    let expected_ws: [f32; 9] = [
+        far_w, mid_w, near_w,
+        far_w, mid_w, near_w,
+        far_w, mid_w, near_w,
+    ]
+    let k: u64 = 0
+    while k < 9 {
+        assert a.layers[k].id == expected_ids[k]
+        assert a.layers[k].w == expected_ws[k]
+        assert a.layers[k].h == rules.STAGE_H
+        k += 1
+    }
+}
+
+test "every draw function balances save and restore across dusk 0, 0.5 and 1" {
+    let dusks: [f32; 3] = [0.0, 0.5, 1.0]
+    let planes: [rules.Plane; 3] = [.Far, .Mid, .Near]
+    let props_ready: Vec<rules.Prop> = sample_props(2, 1000.0)
+    let props_hit: Vec<rules.Prop> = sample_props(1, 0.25)
+    let props_spent: Vec<rules.Prop> = sample_props(0, 5.0)
+    for d in dusks {
+        let ls: draw.List = draw.List.new()
+        draw_sky(mut ls, 1280.0, 640.0, d, 3.5)
+        let as_sky: Audit = audit_list(ls)
+        assert as_sky.save_depth == 0 && as_sky.min_save == 0 && !as_sky.open_layer
+
+        for pl in planes {
+            let lp: draw.List = draw.List.new()
+            draw_plane(mut lp, pl, 1280.0, 640.0, d, 3.5)
+            let ap: Audit = audit_list(lp)
+            assert ap.save_depth == 0 && ap.min_save == 0 && !ap.open_layer
+
+            let lpr1: draw.List = draw.List.new()
+            draw_props(mut lpr1, pl, props_ready, 640.0, d, 1.5)
+            let apr1: Audit = audit_list(lpr1)
+            assert apr1.save_depth == 0 && apr1.min_save == 0 && !apr1.open_layer
+
+            let lpr2: draw.List = draw.List.new()
+            draw_props(mut lpr2, pl, props_hit, 640.0, d, 1.5)
+            let apr2: Audit = audit_list(lpr2)
+            assert apr2.save_depth == 0 && apr2.min_save == 0 && !apr2.open_layer
+
+            let lpr3: draw.List = draw.List.new()
+            draw_props(mut lpr3, pl, props_spent, 640.0, d, 1.5)
+            let apr3: Audit = audit_list(lpr3)
+            assert apr3.save_depth == 0 && apr3.min_save == 0 && !apr3.open_layer
+        }
+
+        let la: draw.List = draw.List.new()
+        draw_air(mut la, 1280.0, d, 3.5)
+        let aa: Audit = audit_list(la)
+        assert aa.save_depth == 0 && aa.min_save == 0 && !aa.open_layer
+    }
+}
+
+test "full frame stays well below 900 drawing operations" {
+    let dusks: [f32; 3] = [0.0, 0.5, 1.0]
+    let props: Vec<rules.Prop> = sample_props(2, 0.2)
+    for d in dusks {
+        let l: draw.List = draw.List.new()
+        draw_sky(mut l, 1680.0, 800.0, d, 4.2)
+        draw_plane(mut l, .Far, 1680.0, 800.0, d, 4.2)
+        draw_props(mut l, .Far, props, 800.0, d, 4.2)
+        draw_plane(mut l, .Mid, 1680.0, 800.0, d, 4.2)
+        draw_props(mut l, .Mid, props, 800.0, d, 4.2)
+        draw_plane(mut l, .Near, 1680.0, 800.0, d, 4.2)
+        draw_props(mut l, .Near, props, 800.0, d, 4.2)
+        draw_air(mut l, 1680.0, d, 4.2)
+        let a: Audit = audit_list(l)
+        assert a.save_depth == 0
+        assert a.ops < 900
+    }
+}

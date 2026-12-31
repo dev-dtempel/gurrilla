@@ -1,0 +1,147 @@
+namespace flock
+
+priv fn test_bird(kind: rules.Kind, pose: rules.Pose) -> rules.Bird {
+    rules.Bird {
+        id: 7
+        kind
+        pose
+        plane: .Mid
+        x: 300.0
+        y: 200.0
+        vx: 0.0
+        vy: 0.0
+        facing: 1.0
+        cycle: 0.27
+        age: 0.4
+        hp: if kind == .General { 5 } else { 2 }
+        rise: 1.0
+        tilt: if pose == .Stuffed { 0.4 } else { 0.0 }
+        look: 0
+        bulk: if kind == .General { 2.1 } else { 1.0 }
+    }
+}
+
+priv fn command_words(words: [u32], i: u64) -> u64 {
+    let op: u32 = words[i]
+    if op == draw.OP_FILL_LINEAR || op == draw.OP_FILL_RADIAL {
+        return 6 + words[i + 5].to_u64() * 2
+    }
+    match op {
+        draw.OP_SAVE | draw.OP_RESTORE | draw.OP_BEGIN | draw.OP_CLOSE | draw.OP_CLIP | draw.OP_LAYER_END => 1
+        draw.OP_TRANSLATE | draw.OP_SCALE | draw.OP_MOVE | draw.OP_LINE => 3
+        draw.OP_ROTATE | draw.OP_ALPHA | draw.OP_FILL | draw.OP_BLEND => 2
+        draw.OP_QUAD | draw.OP_RECT => 5
+        draw.OP_CUBIC => 7
+        draw.OP_ELLIPSE => 8
+        draw.OP_ROUND_RECT => 6
+        draw.OP_STROKE => 3
+        draw.OP_LAYER_BEGIN | draw.OP_LAYER_DRAW => 4
+        _ => 0
+    }
+}
+
+priv fn assert_balanced(l: draw.List) {
+    let i: u64 = 0
+    let saves: u64 = 0
+    let restores: u64 = 0
+    while i < l.words.len() {
+        let op: u32 = l.words[i]
+        if op == draw.OP_SAVE { saves += 1 }
+        if op == draw.OP_RESTORE { restores += 1 }
+        let count: u64 = command_words(l.words, i)
+        assert count > 0
+        i += count
+    }
+    assert i == l.words.len()
+    assert saves == restores
+}
+
+priv fn assert_bird_draws(kind: rules.Kind, pose: rules.Pose, look: u32) {
+    let l: draw.List = draw.List.new()
+    let b: rules.Bird = rules.Bird { look, ..test_bird(kind, pose) }
+    draw_bird(mut l, b, 37.0, 0.85)
+    assert l.len() > 20
+    assert_balanced(l)
+}
+
+test "every kind and pose paints with balanced state" {
+    let kinds: [rules.Kind; 5] = [.Street, .Cap, .Courier, .Dove, .General]
+    let poses: [rules.Pose; 4] = [.Fly, .Walk, .Peek, .Stuffed]
+    for kind in kinds {
+        for pose in poses { assert_bird_draws(kind, pose, 0) }
+    }
+}
+
+test "all street looks and damaged cap and general paint" {
+    for look in 0..4u64 { assert_bird_draws(.Street, .Walk, look.to_u32()) }
+    let l: draw.List = draw.List.new()
+    draw_bird(mut l, rules.Bird { hp: 1, ..test_bird(.Cap, .Walk) }, 0.0, 1.0)
+    assert_balanced(l)
+    l.clear()
+    draw_bird(mut l, rules.Bird { hp: 1, ..test_bird(.General, .Walk) }, 0.0, 0.0)
+    assert_balanced(l)
+}
+
+test "props and sight keep balanced state" {
+    let l: draw.List = draw.List.new()
+    draw_cannon(mut l, 1280.0, 800.0, 250.0, 0.5, true)
+    draw_sight(mut l, 300.0, 200.0, 0, true, 0.2)
+    draw_sight(mut l, 400.0, 200.0, 7, false, 0.8)
+    draw_roll(mut l, 200.0, 200.0, 1.0, 0.3)
+    assert_balanced(l)
+}
+
+priv fn active_count(f: Fx) -> u64 {
+    let n: u64 = 0
+    for p in f.parts { if p.life > 0.0 { n += 1 } }
+    n
+}
+
+test "effects spawn move scroll and expire" {
+    let fx: Fx = Fx.new(42)
+    let events: Vec<rules.Event> = [.Shot { x: 800.0, y: 250.0 }]
+    fx.absorb(events, 1280.0)
+    assert active_count(fx) == 8
+    assert fx.recoil() == 1.0
+    let before: f32 = fx.parts[0].x
+    fx.step(0.03)
+    assert fx.parts[0].x != before
+    fx.scroll(12.0)
+    let moved: f32 = fx.parts[0].x
+    fx.scroll(-12.0)
+    assert fx.parts[0].x == moved - 12.0
+    fx.step(2.0)
+    assert active_count(fx) == 0
+    assert fx.shake() == 0.0
+    assert fx.recoil() == 0.0
+}
+
+test "hit feedback and envelopes decay" {
+    let fx: Fx = Fx.new(9)
+    let events: Vec<rules.Event> = [.Hit { x: 300.0, y: 200.0, kind: .Street, size: 1.0, points: 100 }]
+    fx.absorb(events, 1280.0)
+    assert active_count(fx) >= 17
+    assert fx.shake() > 0.0
+    fx.step(0.1)
+    assert fx.shake() < 0.85
+    fx.step(2.0)
+    assert active_count(fx) == 0
+    assert fx.shake() == 0.0
+}
+
+test "particle storage never exceeds four hundred" {
+    let fx: Fx = Fx.new(1234)
+    for i in 0..80u64 {
+        let events: Vec<rules.Event> = [
+            .GeneralHurt { x: 200.0, y: 200.0, left: 8 }
+            .CapOff { x: 240.0, y: 180.0, size: 1.0 }
+            .DoveHit { x: 260.0, y: 220.0, size: 1.0, lost: 50 }
+        ]
+        fx.absorb(events, 1280.0)
+        assert fx.parts.len() == MAX_PARTICLES
+        assert active_count(fx) <= MAX_PARTICLES
+    }
+    let l: draw.List = draw.List.new()
+    fx.draw(mut l)
+    assert_balanced(l)
+}

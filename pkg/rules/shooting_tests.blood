@@ -1,0 +1,288 @@
+namespace rules
+
+// Firing: the bag, the hit test, points, the combo, the dove and the props.
+
+test "an empty bag only clicks and starts a reload" {
+    let w = quiet(1)
+    w.rolls = 0
+    World.step(mut w, shoot(640.0, 600.0), 0.05)
+    assert tags(w) == ["dry", "reload"]
+    assert w.shots == 0 && w.reloading == true
+    run(mut w, Input {}, 0.2)
+    assert w.rolls == 1 && w.reloading == true
+}
+
+test "a shot is always followed by where it went" {
+    let w = quiet(1)
+    World.step(mut w, shoot(640.0, 600.0), 0.0)
+    assert tags(w) == ["shot", "miss"]
+    assert w.rolls == BAG - 1 && w.shots == 1 && w.hits == 0
+    let p = pos(w.events[0])
+    assert tag(w.events[0]) == "shot" && p.0 == 640.0 && p.1 == 600.0
+}
+
+test "free rolls cost nothing, even with an empty bag" {
+    let w = quiet(1)
+    w.free = 2.0
+    w.rolls = 0
+    World.step(mut w, shoot(640.0, 600.0), 0.0)
+    assert tags(w) == ["shot", "miss"] && w.rolls == 0 && w.reloading == false
+    w.rolls = 3
+    World.step(mut w, shoot(640.0, 600.0), 0.0)
+    assert w.rolls == 3 && w.shots == 2
+}
+
+test "firing during a reload cancels it and shoots" {
+    let w = quiet(1)
+    w.rolls = 2
+    World.step(mut w, Input { reload: true }, 0.0)
+    assert w.reloading == true
+    World.step(mut w, shoot(640.0, 600.0), 0.0)
+    assert tags(w) == ["shot", "miss"]
+    assert w.reloading == false && w.reload_progress == 0.0 && w.rolls == 1
+}
+
+test "a roll hits the body, the head and a little around both" {
+    let w = quiet(1)
+    let s = 1.2
+    let i = place(mut w, .Near, .Street, .Fly, 640.0, 300.0)
+    World.step(mut w, shoot(640.0, 300.0), 0.0)
+    assert tags(w) == ["shot", "hit"] && w.birds[i].pose == .Stuffed
+    let j = place(mut w, .Near, .Street, .Fly, 300.0, 300.0)
+    World.step(mut w, shoot(300.0 + 24.0 * s, 300.0 - 28.0 * s), 0.0)
+    assert tags(w) == ["shot", "hit"] && w.birds[j].pose == .Stuffed
+    let k = place(mut w, .Near, .Street, .Fly, 900.0, 300.0)
+    World.step(mut w, shoot(900.0 + 34.0 * s + 6.0, 300.0), 0.0)
+    assert tags(w) == ["shot", "hit"] && w.birds[k].pose == .Stuffed
+    let m = place(mut w, .Near, .Street, .Fly, 900.0, 300.0)
+    World.step(mut w, shoot(900.0 + 34.0 * s + 8.0, 300.0), 0.0)
+    assert tags(w) == ["shot", "miss"] && w.birds[m].pose == .Fly
+}
+
+test "far pigeons have at least twenty units of body radius" {
+    let w = quiet(1)
+    let i = place(mut w, .Far, .Street, .Fly, 640.0, 120.0)
+    World.step(mut w, shoot(640.0, 139.5), 0.0)
+    assert tags(w) == ["shot", "hit"] && w.birds[i].pose == .Stuffed
+    let j = place(mut w, .Far, .Street, .Fly, 640.0, 120.0)
+    World.step(mut w, shoot(640.0, 141.5), 0.0)
+    assert tags(w) == ["shot", "miss"] && w.birds[j].pose == .Fly
+}
+
+test "near comes before mid before far, and pigeons come before props" {
+    let w = quiet(1)
+    let far = place(mut w, .Far, .Street, .Fly, 240.0, 316.0)
+    World.step(mut w, shoot(240.0, 316.0), 0.0)
+    assert tags(w) == ["shot", "prop"] && w.props[1].uses == 2 && w.birds[far].pose == .Fly
+    let near = place(mut w, .Near, .Street, .Fly, 540.0, 470.0)
+    World.step(mut w, shoot(540.0, 470.0), 0.0)
+    assert tags(w) == ["shot", "hit"] && w.props[2].uses == 1 && w.birds[near].pose == .Stuffed
+    let mid = place(mut w, .Mid, .Street, .Fly, 900.0, 300.0)
+    let top = place(mut w, .Near, .Street, .Fly, 900.0, 300.0)
+    World.step(mut w, shoot(900.0, 300.0), 0.0)
+    assert tags(w) == ["shot", "hit"] && w.birds[top].pose == .Stuffed && w.birds[mid].pose == .Fly
+}
+
+test "a peeking pigeon is only hittable once risen and above its perch" {
+    let w = quiet(1)
+    let p = PERCHES[12]
+    let sx = p.x - w.cam
+    let i = perch_bird(mut w, .Street, p, 1.0)
+    assert w.birds[i].y == p.top - 22.0 * 1.2
+    World.step(mut w, shoot(sx, p.top - 1.0), 0.0)
+    assert tags(w) == ["shot", "hit"]
+    w.birds = []
+    w.notes = []
+    let j = perch_bird(mut w, .Street, p, 1.0)
+    World.step(mut w, shoot(sx, p.top + 5.0), 0.0)
+    assert tags(w) == ["shot", "miss"] && w.birds[j].pose == .Peek
+    w.birds = []
+    w.notes = []
+    perch_bird(mut w, .Street, p, 0.2)
+    World.step(mut w, shoot(sx, p.top - 30.0), 0.0)
+    assert tags(w) == ["shot", "miss"]
+}
+
+test "a stuffed pigeon cannot be hit again" {
+    let w = quiet(1)
+    let i = place(mut w, .Near, .Street, .Fly, 640.0, 300.0)
+    World.step(mut w, shoot(640.0, 300.0), 0.0)
+    assert w.birds[i].pose == .Stuffed && w.fed == 1
+    World.step(mut w, shoot(640.0, 300.0), 0.0)
+    assert tags(w) == ["shot", "miss"] && w.fed == 1
+}
+
+test "points follow the plane and the multiplier as it was before the hit" {
+    let w = quiet(1)
+    place(mut w, .Near, .Street, .Fly, 200.0, 300.0)
+    place(mut w, .Mid, .Street, .Fly, 500.0, 300.0)
+    place(mut w, .Far, .Street, .Fly, 800.0, 300.0)
+    World.step(mut w, shoot(200.0, 300.0), 0.0)
+    assert hit_points(w) == 10
+    World.step(mut w, shoot(500.0, 300.0), 0.0)
+    assert hit_points(w) == 20
+    World.step(mut w, shoot(800.0, 300.0), 0.0)
+    assert hit_points(w) == 40 && w.hits == 3 && w.streak == 3
+    place(mut w, .Near, .Street, .Fly, 1000.0, 300.0)
+    World.step(mut w, shoot(1000.0, 300.0), 0.0)
+    assert hit_points(w) == 10 && w.level == 2 && w.streak == 0
+    place(mut w, .Near, .Street, .Fly, 200.0, 300.0)
+    World.step(mut w, shoot(200.0, 300.0), 0.0)
+    assert hit_points(w) == 20
+}
+
+test "a cap takes the first roll without points and doubles the second" {
+    let w = quiet(1)
+    let i = place(mut w, .Near, .Cap, .Fly, 640.0, 300.0)
+    assert w.birds[i].hp == 2
+    World.step(mut w, shoot(640.0, 300.0), 0.0)
+    assert tags(w) == ["shot", "capoff"]
+    assert w.score == 0 && w.hits == 1 && w.streak == 1 && w.birds[i].hp == 1
+    assert tag(w.events[1]) == "capoff" && size_of(w.events[1]) == 1.2
+    World.step(mut w, shoot(640.0, 300.0), 0.0)
+    assert tags(w) == ["shot", "hit"] && w.score == 20 && w.fed == 1
+}
+
+test "a courier pays its plane plus ten and brings five seconds" {
+    let w = quiet(1)
+    place(mut w, .Mid, .Courier, .Fly, 640.0, 300.0)
+    World.step(mut w, shoot(640.0, 300.0), 0.0)
+    assert tags(w) == ["shot", "hit", "extra"]
+    assert w.score == 30 && w.time_left == ROUND_S + 5.0
+    assert size_of(w.events[1]) == 0.75
+}
+
+test "the general takes seven rolls at 25 and falls for 250" {
+    let w = quiet(1)
+    w.free = 100.0
+    let i = place(mut w, .Near, .General, .Fly, 640.0, 300.0)
+    assert w.birds[i].hp == 8 && w.birds[i].bulk == 2.1
+    let n: u64 = 0
+    while n < 7 {
+        World.step(mut w, shoot(640.0, 300.0), 0.0)
+        let t = tags(w)
+        assert t[0] == "shot" && t[1] == "hurt"
+        n += 1
+    }
+    assert w.hits == 7 && w.fed == 0 && w.birds[i].hp == 1
+    assert w.events[1] is .GeneralHurt { left: 1, .. }
+    World.step(mut w, shoot(640.0, 300.0), 0.0)
+    assert tags(w) == ["shot", "hit", "up"]
+    assert w.score == 750 && w.birds[i].pose == .Stuffed && w.fed == 1 && w.level == 3
+}
+
+test "every fourth hit raises the level, up to five" {
+    let w = quiet(1)
+    w.free = 100.0
+    let n: u64 = 0
+    while n < 20 {
+        let sx = 100.0 + n.to_f32() * 50.0
+        place(mut w, .Near, .Street, .Fly, sx, 150.0)
+        World.step(mut w, shoot(sx, 150.0), 0.0)
+        n += 1
+    }
+    assert w.level == 5 && w.best_level == 5 && w.streak == 0 && w.hits == 20
+    assert w.score == 600
+    assert tags(w) == ["shot", "hit"]
+}
+
+test "a miss resets the combo and reports the loss only from a higher level" {
+    let w = quiet(1)
+    w.level = 3
+    w.streak = 2
+    World.step(mut w, shoot(10.0, 700.0), 0.0)
+    assert tags(w) == ["shot", "miss", "lost"] && w.level == 1 && w.streak == 0
+    World.step(mut w, shoot(10.0, 700.0), 0.0)
+    assert tags(w) == ["shot", "miss"]
+}
+
+test "the dove costs fifty points and the multiplier but is neither a hit nor fed" {
+    let w = quiet(1)
+    w.score = 30
+    w.level = 4
+    w.streak = 3
+    let i = place(mut w, .Near, .Dove, .Fly, 640.0, 300.0)
+    World.step(mut w, shoot(640.0, 300.0), 0.0)
+    assert tags(w) == ["shot", "dove"] && dove_lost(w) == 30
+    assert w.score == 0 && w.level == 1 && w.streak == 0 && w.hits == 0 && w.fed == 0
+    assert w.birds[i].pose == .Stuffed
+    place(mut w, .Near, .Dove, .Fly, 300.0, 300.0)
+    w.score = 200
+    World.step(mut w, shoot(300.0, 300.0), 0.0)
+    assert w.score == 150 && dove_lost(w) == 50
+}
+
+priv fn hit_points(w: World) -> u32 {
+    for e in w.events {
+        if e is .Hit { points, .. } { return points }
+    }
+    0
+}
+
+priv fn dove_lost(w: World) -> u32 {
+    for e in w.events {
+        if e is .DoveHit { lost, .. } { return lost }
+    }
+    0
+}
+
+test "props pay points, lose a use and start their timer afresh" {
+    let w = quiet(1)
+    for p in mut w.props { p.since = 100.0 }
+    World.step(mut w, shoot(670.0, 196.0), 0.0)
+    assert tags(w) == ["shot", "prop"]
+    assert w.score == 50 && w.slow == 5.0 && w.hits == 1
+    assert w.props[0].uses == 0 && w.props[0].since == 0.0
+    let p = pos(w.events[0])
+    assert prop_of(w.events[0]) == .Clock
+    assert p.0 == 670.0 && p.1 == 196.0
+    run(mut w, Input {}, 0.5)
+    assert w.props[0].since > 0.49 && w.props[0].since < 0.51
+    w.slow = 0.0
+    World.step(mut w, shoot(240.0, 316.0), 0.0)
+    assert w.score == 80 && w.props[1].uses == 2
+    World.step(mut w, shoot(1255.0, 372.0), 0.0)
+    assert w.score == 100 && w.props[3].uses == 1
+    World.step(mut w, shoot(540.0, 470.0), 0.0)
+    assert w.score == 120 && w.props[2].uses == 0 && w.streak == 0 && w.level == 2
+}
+
+test "a prop without uses left lets the roll pass through" {
+    let w = quiet(1)
+    w.props[0].uses = 0
+    World.step(mut w, shoot(670.0, 196.0), 0.0)
+    assert tags(w) == ["shot", "miss"] && w.score == 0
+}
+
+test "the clock slows time and sends every walker and peeker into the air" {
+    let w = quiet(1)
+    spawn_walk(mut w, .Street, RIDGES[7])
+    perch_bird(mut w, .Street, PERCHES[12], 0.5)
+    assert w.birds[0].pose == .Walk && w.birds[1].pose == .Peek
+    World.step(mut w, shoot(670.0, 196.0), 0.0)
+    assert w.slow == 5.0 && w.birds[0].pose == .Fly && w.birds[1].pose == .Fly
+    assert w.birds[1].rise == 1.0
+}
+
+test "the basket refills the bag, ends a reload and frees the rolls" {
+    let w = quiet(1)
+    w.rolls = 1
+    World.step(mut w, Input { reload: true }, 0.0)
+    World.step(mut w, shoot(1255.0, 372.0), 0.0)
+    assert tags(w) == ["shot", "prop"]
+    assert w.rolls == BAG && w.reloading == false && w.reload_progress == 0.0 && w.free == 6.0
+    World.step(mut w, shoot(10.0, 700.0), 0.0)
+    assert w.rolls == BAG && w.shots == 2
+}
+
+test "the laundry lets three pigeons burst out from behind it" {
+    let w = quiet(1)
+    World.step(mut w, shoot(540.0, 470.0), 0.0)
+    assert w.birds.len() == 3
+    for b in w.birds {
+        assert b.pose == .Fly && b.plane == .Near && b.kind != .General
+        assert b.x > 1500.0 - 51.0 && b.x < 1500.0 + 51.0
+        assert b.vx.abs() >= 230.0 && b.vx.abs() <= 330.0
+    }
+    assert w.birds[0].vx > 0.0 && w.birds[1].vx < 0.0
+}

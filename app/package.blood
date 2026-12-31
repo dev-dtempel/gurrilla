@@ -1,0 +1,14 @@
+Package {
+    name: "gurrilla"
+    version: "0.1.0"
+    entry: "gurrilla.main"
+    deps: [
+        Dep { name: "draw" }
+        Dep { name: "letter" }
+        Dep { name: "rules" }
+        Dep { name: "flock" }
+        Dep { name: "scene" }
+        Dep { name: "tune" }
+    ]
+    ffi: Ffi { symbols: ["gurr_*"] }
+}

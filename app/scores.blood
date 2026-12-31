@@ -1,0 +1,117 @@
+namespace gurrilla
+
+// The five best rounds, the player's name and the text they are saved as:
+//
+//   gurrilla 1
+//   muted 0
+//   name TOM
+//   score 1230 TOM
+
+pub const BOARD_ROWS: u64 = 5
+/// Longest name on the board, in characters.
+pub const NAME_MAX: u64 = 10
+
+pub struct Row {
+    pub points: u32
+    pub name: str
+}
+
+pub struct Board {
+    /// Best first.
+    pub rows: Vec<Row>
+    /// The name typed last.
+    pub name: str
+    pub muted: bool
+}
+
+pub fn Board.new() -> Board { Board { rows: [], name: "", muted: false } }
+
+/// The row (0 is the best) a score would take, or nothing when it is too low.
+pub fn Board.place(b: Board, points: u32) -> Option<u64> {
+    if points == 0 { return .None }
+    let at: u64 = 0
+    while at < b.rows.len() && b.rows[at].points >= points { at += 1 }
+    if at < BOARD_ROWS { .Some(at) } else { .None }
+}
+
+/// Enters a score; the lowest row falls off a full board.
+pub fn Board.enter(mut b: Board, points: u32, name: str) {
+    let .Some(at) = b.place(points) else { return }
+    let rows: Vec<Row> = []
+    for i in 0..b.rows.len() + 1 {
+        if i == at { rows.push(Row { points: points, name: tidy(name) }) }
+        if i < b.rows.len() && rows.len() < BOARD_ROWS {
+            rows.push(Row { points: b.rows[i].points, name: b.rows[i].name.clone() })
+        }
+    }
+    b.rows = rows
+}
+
+/// Appends a typed character when a name may contain it and there is room.
+pub fn Board.type_in(mut b: Board, code: u32) {
+    if count(b.name) >= NAME_MAX { return }
+    let c: u32 = letter.capital(code)
+    if !is_name_char(c) || (c == ' ' && b.name.is_empty()) { return }
+    std.text.push_scalar(mut b.name, c)
+}
+
+/// Removes the last character of the name.
+pub fn Board.erase(mut b: Board) {
+    if b.name.is_empty() { return }
+    let end: u64 = b.name.floor_char_boundary(b.name.len() - 1)
+    b.name = b.name[0..end].clone()
+}
+
+pub fn Board.save_text(b: Board) -> str {
+    let muted: u32 = if b.muted { 1 } else { 0 }
+    let out: str = "gurrilla 1\nmuted $muted\n"
+    if !b.name.is_empty() { out.push("name ${b.name}\n") }
+    for row in b.rows { out.push("score ${row.points} ${row.name}\n") }
+    out
+}
+
+/// Reads a saved text. Lines that make no sense are skipped, so damaged data never hurts.
+pub fn Board.load(mut b: Board, text: str) {
+    b.rows.clear()
+    for line in text.lines() {
+        if line.starts_with("muted ") { b.muted = line == "muted 1" }
+        if line.starts_with("name ") { b.name = tidy(line[5..]) }
+        if line.starts_with("score ") { b.load_row(line[6..]) }
+    }
+}
+
+fn Board.load_row(mut b: Board, text: str) {
+    let gap: u64 = text.find(" ") catch { NotFound {} => return }
+    let points: u64 = std.num.parse_u64(text[0..gap]) catch {
+        std.Malformed { .. } => return
+        std.Overflow { .. } => return
+    }
+    if points > 9999999 { return }
+    b.enter(points.to_u32(), text[gap + 1..])
+}
+
+/// The name as the board shows it: known capitals only, at most `NAME_MAX`, never empty.
+pub fn tidy(name: str) -> str {
+    let out: str = ""
+    let n: u64 = 0
+    for c in name.chars() {
+        let upper: u32 = letter.capital(c)
+        if n < NAME_MAX && is_name_char(upper) && !(n == 0 && upper == ' ') {
+            std.text.push_scalar(mut out, upper)
+            n += 1
+        }
+    }
+    let trimmed: str = out.trim()
+    if trimmed.is_empty() { "ANONYM" } else { trimmed }
+}
+
+fn count(text: str) -> u64 {
+    let n: u64 = 0
+    for _ in text.chars() { n += 1 }
+    n
+}
+
+fn is_name_char(c: u32) -> bool {
+    (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '-' || c == '.' || c == '!'
+        || c == '\u{c4}' || c == '\u{d6}' || c == '\u{dc}' || c == '\u{df}'
+}

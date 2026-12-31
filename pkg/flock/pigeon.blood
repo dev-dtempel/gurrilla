@@ -1,0 +1,195 @@
+namespace flock
+
+/// Draws one pigeon in stage coordinates. Local art faces right; `facing` mirrors the whole bird.
+pub fn draw_bird(mut l: draw.List, b: rules.Bird, cam: f32, dusk: f32) {
+    let size: f32 = b.size()
+    let phase: f32 = cycle_phase(b.cycle)
+    let bob: f32 = if b.pose == .Fly { (phase * std.f32.TAU).sin() * 1.8 } else { 0.0 }
+    let colors: (u32, u32, u32) = plumage(b.kind, b.look, dusk)
+    l.save()
+    l.translate(rules.screen_x(b.plane, b.x, cam), b.y + bob * size)
+    if b.pose == .Stuffed { l.rotate(b.tilt) }
+    l.scale(size * b.facing, size)
+    if b.kind == .Dove { dove_halo(mut l) }
+    if b.kind == .Courier { speed_lines(mut l, b.cycle) }
+    if b.pose != .Peek { tail_fan(mut l, if b.pose == .Fly { 1.0 } else { 0.0 }, colors.0, colors.2) }
+    if b.pose == .Fly {
+        let flap: f32 = (phase * std.f32.TAU).sin()
+        open_wing(mut l, 0.2 + flap * 0.9, colors.2, draw.mix(colors.2, draw.palette.INK, 0.45), true)
+    }
+    if b.pose != .Peek {
+        let step: f32 = if b.pose == .Walk { (phase * std.f32.TAU).sin() * 7.0 } else { 0.0 }
+        foot(mut l, -10.0, 30.0, step, b.pose != .Walk)
+        foot(mut l, 9.0, 30.0, -step, b.pose != .Walk)
+    }
+    torso(mut l, b, colors)
+    l.restore()
+}
+
+priv fn plumage(kind: rules.Kind, look: u32, dusk: f32) -> (u32, u32, u32) {
+    if kind == .Dove {
+        return (dusk_color(draw.palette.DOVE, dusk), draw.palette.CREAM, draw.mix(draw.palette.DOVE, draw.palette.FEATHER_DARK, 0.38))
+    }
+    let colors: (u32, u32, u32) = match look % 4 {
+        0 => (draw.palette.FEATHER, draw.palette.FEATHER_LIGHT, draw.palette.FEATHER_DARK)
+        1 => (draw.mix(draw.palette.FEATHER_DARK, draw.palette.INK, 0.18), draw.palette.FEATHER, draw.mix(draw.palette.FEATHER_DARK, draw.palette.INK, 0.4))
+        2 => (draw.mix(draw.palette.CRUST_DARK, draw.palette.FEATHER_LIGHT, 0.5), draw.palette.CREAM, draw.mix(draw.palette.CRUST_DARK, draw.palette.INK, 0.25))
+        _ => (draw.palette.FEATHER_LIGHT, draw.palette.CREAM, draw.palette.FEATHER_DARK)
+    }
+    if kind == .General {
+        return (dusk_color(draw.mix(colors.0, draw.palette.FEATHER_DARK, 0.35), dusk), colors.1, colors.2)
+    }
+    (dusk_color(colors.0, dusk), dusk_color(colors.1, dusk), dusk_color(colors.2, dusk))
+}
+
+priv fn dove_halo(mut l: draw.List) {
+    l.disc(0.0, -10.0, 57.0, draw.with_alpha(draw.palette.DOVE, 0.08))
+    l.disc(0.0, -10.0, 48.0, draw.with_alpha(draw.palette.DOVE, 0.1))
+    l.ring(0.0, -10.0, 43.0, draw.with_alpha(draw.palette.CREAM, 0.42), 2.0)
+}
+
+priv fn torso(mut l: draw.List, b: rules.Bird, colors: (u32, u32, u32)) {
+    let phase: f32 = cycle_phase(b.cycle)
+    let hx: f32 = head_x(b, phase)
+    let hy: f32 = -28.0
+    neck(mut l, hx, colors.0)
+    body_blob(mut l, b, colors)
+    if b.look == 3 && b.kind == .Street { speckles(mut l, colors.2) }
+    neck_shimmer(mut l, hx, b.kind == .Dove)
+    if b.pose == .Fly {
+        let flap: f32 = (phase * std.f32.TAU).sin()
+        open_wing(mut l, 0.28 + flap * 1.0, colors.0, colors.2, false)
+    } else {
+        folded_wing(mut l, colors.0, colors.1, colors.2, b.pose == .Stuffed)
+    }
+    if b.kind == .Courier { courier_bag(mut l) }
+    if b.kind == .General { general_sash(mut l) }
+    head(mut l, b, hx, hy, colors, phase)
+    if b.kind == .General { general_bandages(mut l, hx, hy, b.hp) }
+}
+
+priv fn head_x(b: rules.Bird, phase: f32) -> f32 {
+    if b.pose == .Walk {
+        let p: f32 = cycle_phase(b.cycle * 2.0)
+        return 24.0 + if p < 0.28 { p * 22.0 } else { 6.2 }
+    }
+    if b.pose == .Peek { return 24.0 + (phase * std.f32.TAU).sin() * 4.5 }
+    24.0
+}
+
+priv fn neck(mut l: draw.List, hx: f32, base: u32) {
+    l.begin()
+    l.move_to(hx - 22.0, -7.0)
+    l.cubic_to(hx - 25.0, -19.0, hx - 17.0, -37.0, hx - 6.0, -39.0)
+    l.cubic_to(hx + 7.0, -37.0, hx + 10.0, -20.0, hx + 5.0, -4.0)
+    l.quad_to(hx - 7.0, 6.0, hx - 22.0, -7.0)
+    l.close()
+    ink_fill(mut l, base)
+}
+
+priv fn body_blob(mut l: draw.List, b: rules.Bird, colors: (u32, u32, u32)) {
+    let w: f32 = if b.pose == .Stuffed { 38.0 } else if b.kind == .Courier { 30.0 } else { 34.0 }
+    let h: f32 = if b.pose == .Stuffed { 33.0 } else if b.pose == .Peek { 18.0 } else { 27.0 }
+    l.begin()
+    l.move_to(-w, -1.0)
+    l.cubic_to(-w - 1.0, -18.0, -20.0, -28.0, -1.0, -27.0)
+    l.cubic_to(17.0, -28.0, w - 1.0, -17.0, w, -1.0)
+    l.cubic_to(w + 1.0, 15.0, 18.0, h + 1.0, -3.0, h)
+    l.cubic_to(-23.0, h, -w - 1.0, 16.0, -w, -1.0)
+    l.close()
+    ink_fill(mut l, colors.0)
+    l.begin()
+    l.move_to(-w + 3.0, 8.0)
+    l.quad_to(-12.0, h + 3.0, 16.0, h - 5.0)
+    l.quad_to(2.0, h + 2.0, -18.0, h - 3.0)
+    l.close()
+    l.fill(colors.2)
+    l.begin()
+    l.move_to(2.0, -22.0)
+    l.quad_to(20.0, -23.0, 27.0, -10.0)
+    l.quad_to(15.0, -16.0, 4.0, -13.0)
+    l.close()
+    l.fill(colors.1)
+}
+
+priv fn speckles(mut l: draw.List, dark: u32) {
+    l.disc(-19.0, -10.0, 1.8, dark)
+    l.disc(-7.0, -18.0, 1.5, dark)
+    l.disc(12.0, 9.0, 1.8, dark)
+    l.disc(20.0, -4.0, 1.4, dark)
+    l.disc(-19.0, 16.0, 1.4, dark)
+}
+
+priv fn neck_shimmer(mut l: draw.List, hx: f32, dove: bool) {
+    let violet: u32 = if dove { draw.mix(draw.palette.NECK_VIOLET, draw.palette.DOVE, 0.55) } else { draw.palette.NECK_VIOLET }
+    let teal: u32 = if dove { draw.mix(draw.palette.NECK_TEAL, draw.palette.DOVE, 0.55) } else { draw.palette.NECK_TEAL }
+    l.begin()
+    l.move_to(hx - 21.0, -18.0)
+    l.quad_to(hx - 8.0, -9.0, hx + 6.0, -17.0)
+    l.stroke(violet, 6.5)
+    l.begin()
+    l.move_to(hx - 19.0, -21.0)
+    l.quad_to(hx - 8.0, -14.0, hx + 5.0, -20.0)
+    l.stroke(teal, 3.0)
+}
+
+priv fn head(mut l: draw.List, b: rules.Bird, hx: f32, hy: f32, colors: (u32, u32, u32), phase: f32) {
+    if b.kind == .Street { headband_tails(mut l, hx, hy, b.cycle) }
+    if b.kind == .Cap && b.hp < 2 { ruffled_head(mut l, hx, hy) }
+    ink_oval(mut l, hx, hy, 15.0, 15.0, 0.0, colors.0)
+    l.begin()
+    l.arc(hx - 3.0, hy - 4.0, 9.0, 8.0, -0.2, std.f32.PI, std.f32.TAU)
+    l.stroke(colors.1, 3.0)
+    if b.pose == .Stuffed { draw_roll(mut l, hx + 29.0, hy + 7.0, 1.0, -0.15) }
+    beak(mut l, hx, hy)
+    face(mut l, b, hx, hy, phase)
+    if b.kind == .Street {
+        headband_front(mut l, hx, hy)
+        street_extra(mut l, b.look, hx, hy, b.cycle)
+    }
+    if b.kind == .Cap && b.hp >= 2 { cap_helmet(mut l, hx, hy) }
+    if b.kind == .Dove { olive_twig(mut l, hx, hy) }
+    if b.kind == .General { general_hat(mut l, hx, hy) }
+}
+
+priv fn beak(mut l: draw.List, hx: f32, hy: f32) {
+    l.begin()
+    l.move_to(hx + 11.0, hy - 2.0)
+    l.quad_to(hx + 22.0, hy - 3.0, hx + 29.0, hy + 2.0)
+    l.quad_to(hx + 20.0, hy + 5.0, hx + 11.0, hy + 3.0)
+    l.close()
+    l.fill(draw.palette.FEATHER_DARK)
+    l.stroke(draw.palette.INK, 2.0)
+    l.segment(hx + 17.0, hy + 2.0, hx + 27.0, hy + 2.0, draw.palette.INK, 1.0)
+    l.begin()
+    l.arc(hx + 12.0, hy - 2.0, 4.2, 3.3, 0.0, 0.0, std.f32.TAU)
+    l.fill(draw.palette.CREAM)
+    l.stroke(draw.palette.INK, 1.5)
+}
+
+priv fn face(mut l: draw.List, b: rules.Bird, hx: f32, hy: f32, phase: f32) {
+    let blink: bool = b.pose == .Peek && phase > 0.43 && phase < 0.53
+    if b.pose == .Stuffed || blink {
+        happy_eye(mut l, hx + 6.0, hy - 1.0, 1.0)
+        return
+    }
+    let surprised: bool = b.kind == .Cap && b.hp < 2
+    ink_oval(mut l, hx + 6.0, hy - 1.0, if surprised { 5.5 } else { 5.0 }, if surprised { 5.0 } else { 3.8 }, -0.12, draw.palette.EYE)
+    l.disc(hx + 8.0, hy - 1.0, if surprised { 2.2 } else { 1.8 }, draw.palette.INK)
+    l.disc(hx + 8.7, hy - 2.0, 0.65, draw.palette.CREAM)
+    if !surprised {
+        l.segment(hx + 1.0, hy - 4.0, hx + 11.0, hy - 5.0, draw.palette.INK, 2.4)
+    }
+    if b.kind == .General {
+        l.segment(hx, hy - 8.0, hx + 12.0, hy - 4.0, draw.palette.INK, 3.2)
+    }
+}
+
+priv fn street_extra(mut l: draw.List, look: u32, hx: f32, hy: f32, cycle: f32) {
+    match look % 4 {
+        1 => wool_scarf(mut l, hx, cycle)
+        2 => spectacles(mut l, hx, hy)
+        3 => newspaper_hat(mut l, hx, hy)
+        _ => ()
+    }
+}

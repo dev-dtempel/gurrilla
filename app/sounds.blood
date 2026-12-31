@@ -1,0 +1,92 @@
+namespace gurrilla
+
+// Which sound belongs to which event. The numbers are the lines of `sfx/sounds.txt`.
+
+priv const SHOT: u32 = 0
+priv const DRY: u32 = 1
+priv const THUD: u32 = 2
+priv const FLUTTER: u32 = 3
+priv const COO_1: u32 = 4
+priv const COO_2: u32 = 5
+priv const LOAD: u32 = 6
+priv const READY: u32 = 7
+priv const CAP: u32 = 8
+priv const BELL: u32 = 9
+priv const BASKET: u32 = 10
+priv const VANE: u32 = 11
+priv const CLOTH: u32 = 12
+priv const COMBO: u32 = 13
+priv const LOST: u32 = 14
+priv const DOVE: u32 = 15
+priv const BONUS: u32 = 16
+priv const GENERAL: u32 = 17
+priv const SQUAWK: u32 = 18
+priv const TICK: u32 = 19
+priv const OVER: u32 = 20
+priv const CLICK: u32 = 21
+
+/// Sound cues for the host, four words each: number, volume, pan and playback rate.
+pub struct Cues {
+    pub words: Vec<u32>
+    pub muted: bool
+    /// Counts cues so that repeated sounds differ a little in pitch.
+    count: u32
+}
+
+pub fn Cues.new() -> Cues { Cues { words: [], muted: false, count: 0 } }
+
+pub fn Cues.play(mut c: Cues, sound: u32, volume: f32, pan: f32, rate: f32) {
+    if c.muted { return }
+    c.words.push(sound)
+    c.words.push(volume.to_bits())
+    c.words.push(std.f32.clamp(pan, -1.0, 1.0).to_bits())
+    c.words.push(rate.to_bits())
+}
+
+/// A sound in the middle at its own pitch.
+pub fn Cues.plain(mut c: Cues, sound: u32, volume: f32) { c.play(sound, volume, 0.0, 1.0) }
+
+/// Plays what an event of the round sounds like. `view_w` maps positions to left and right.
+pub fn Cues.hear(mut c: Cues, e: rules.Event, view_w: f32) {
+    c.count = (c.count + 1) % 5
+    let vary: f32 = 0.94 + c.count.to_f32() * 0.03
+    match e {
+        .Shot { x, .. } => c.play(SHOT, 0.75, side(x, view_w) * 0.4, vary)
+        .DryFire => c.plain(DRY, 0.8)
+        .Hit { x, kind, size, .. } => {
+            let pan: f32 = side(x, view_w)
+            c.play(THUD, 0.9, pan, vary)
+            c.play(if kind == .General { COO_2 } else { COO_1 }, 0.55, pan, if size > 1.0 { 1.0 } else { 1.22 } * vary)
+            c.play(FLUTTER, 0.5, pan, 1.1)
+        }
+        .CapOff { x, .. } => c.play(CAP, 0.7, side(x, view_w), vary)
+        .DoveHit { x, .. } => c.play(DOVE, 0.8, side(x, view_w) * 0.5, 1.0)
+        .ExtraTime { .. } => c.plain(BONUS, 0.6)
+        .PropHit { kind, x, .. } => c.play(prop_sound(kind), 0.75, side(x, view_w), 1.0)
+        .ComboUp { level } => c.play(COMBO, 0.6, 0.0, 0.86 + level.to_f32() * 0.14)
+        .ComboLost => c.plain(LOST, 0.4)
+        .ReloadStart => c.plain(LOAD, 0.6)
+        .RollLoaded => c.play(CLICK, 0.5, 0.3, 0.8 + vary * 0.2)
+        .ReloadDone => c.plain(READY, 0.6)
+        .Coo { x } => c.play(if c.count % 2 == 0 { COO_1 } else { COO_2 }, 0.3, side(x, view_w), vary)
+        .GeneralArrives => c.plain(GENERAL, 0.8)
+        .GeneralHurt { x, .. } => {
+            c.play(THUD, 0.9, side(x, view_w), 0.85)
+            c.play(SQUAWK, 0.6, side(x, view_w), 0.8)
+        }
+        .RoundOver => c.plain(OVER, 0.8)
+        _ => ()
+    }
+}
+
+fn prop_sound(kind: rules.PropKind) -> u32 {
+    match kind {
+        .Clock => BELL
+        .Basket => BASKET
+        .Vane => VANE
+        .Laundry => CLOTH
+    }
+}
+
+/// Stage x as a pan position, -1 (left) to 1 (right).
+fn side(x: f32, view_w: f32) -> f32 { x / view_w * 2.0 - 1.0 }

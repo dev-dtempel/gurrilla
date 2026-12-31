@@ -1,0 +1,41 @@
+namespace flock
+
+/// A dough-ring crosshair with sesame seeds and a two-tone aiming dot.
+pub fn draw_sight(mut l: draw.List, x: f32, y: f32, rolls: u32, on_target: bool, clock: f32) {
+    let pulse: f32 = ((clock * 5.0).sin() + 1.0) * 0.5
+    let r: f32 = if on_target { 22.5 } else { 26.0 }
+    l.save()
+    l.translate(x, y)
+    if rolls == 0 { l.alpha(0.35 + pulse * 0.35) }
+    sight_ticks(mut l, r, on_target)
+    l.ring(0.0, 0.0, r, draw.palette.INK, 11.0)
+    let dough: u32 = if rolls == 0 { draw.mix(draw.palette.CRUST, draw.palette.CREAM, 0.65) } else { draw.palette.CRUST }
+    l.ring(0.0, 0.0, r, dough, 7.0)
+    l.ring(0.0, 0.0, r - 2.0, draw.with_alpha(draw.palette.BUTTER, 0.75), 1.4)
+    for i in 0..7u64 {
+        sesame(mut l, r, i.to_f32() * std.f32.TAU / 7.0 + 0.2)
+    }
+    l.disc(0.0, 0.0, 3.6, draw.palette.INK)
+    l.disc(0.0, 0.0, 1.8, if on_target { draw.palette.TOMATO } else { draw.palette.CREAM })
+    l.restore()
+}
+
+priv fn sight_ticks(mut l: draw.List, r: f32, target: bool) {
+    let inner: f32 = r + 8.0
+    let outer: f32 = r + if target { 14.0 } else { 18.0 }
+    l.segment(-outer, 0.0, -inner, 0.0, draw.palette.INK, 5.0)
+    l.segment(inner, 0.0, outer, 0.0, draw.palette.INK, 5.0)
+    l.segment(0.0, -outer, 0.0, -inner, draw.palette.INK, 5.0)
+    l.segment(0.0, inner, 0.0, outer, draw.palette.INK, 5.0)
+    l.segment(-outer, 0.0, -inner, 0.0, draw.palette.CREAM, 1.8)
+    l.segment(inner, 0.0, outer, 0.0, draw.palette.CREAM, 1.8)
+    l.segment(0.0, -outer, 0.0, -inner, draw.palette.CREAM, 1.8)
+    l.segment(0.0, inner, 0.0, outer, draw.palette.CREAM, 1.8)
+}
+
+priv fn sesame(mut l: draw.List, r: f32, angle: f32) {
+    l.save()
+    l.rotate(angle)
+    l.oval(0.0, -r, 1.2, 2.2, 0.35, draw.palette.CREAM)
+    l.restore()
+}

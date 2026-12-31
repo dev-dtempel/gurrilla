@@ -1,0 +1,43 @@
+namespace flock
+
+// Small, allocation-free painting helpers shared by the flock and its effects.
+
+priv fn ink_fill(mut l: draw.List, color: u32) {
+    l.fill(color)
+    l.stroke(draw.palette.INK, 3.0)
+}
+
+priv fn ink_oval(mut l: draw.List, x: f32, y: f32, rx: f32, ry: f32, rot: f32, color: u32) {
+    l.begin()
+    l.arc(x, y, rx, ry, rot, 0.0, std.f32.TAU)
+    ink_fill(mut l, color)
+}
+
+priv fn ink_shape(mut l: draw.List, xy: [f32], color: u32) {
+    l.polygon(xy)
+    ink_fill(mut l, color)
+}
+
+priv fn dusk_color(color: u32, dusk: f32) -> u32 {
+    draw.mix(color, draw.palette.NECK_VIOLET, std.f32.clamp(dusk, 0.0, 1.0) * 0.14)
+}
+
+priv fn cycle_phase(cycle: f32) -> f32 { cycle - cycle.floor() }
+
+priv fn happy_eye(mut l: draw.List, x: f32, y: f32, scale: f32) {
+    l.begin()
+    l.arc(x, y, 5.0 * scale, 3.5 * scale, 0.0, std.f32.PI, std.f32.TAU)
+    l.stroke(draw.palette.INK, 2.4 * scale)
+}
+
+priv fn sparkle(mut l: draw.List, x: f32, y: f32, r: f32, color: u32) {
+    l.segment(x - r, y, x + r, y, color, 2.2)
+    l.segment(x, y - r, x, y + r, color, 2.2)
+    l.segment(x - r * 0.55, y - r * 0.55, x + r * 0.55, y + r * 0.55, color, 1.4)
+    l.segment(x + r * 0.55, y - r * 0.55, x - r * 0.55, y + r * 0.55, color, 1.4)
+}
+
+priv fn outlined_text(mut l: draw.List, text: str, x: f32, y: f32, size: f32, color: u32) {
+    letter.write(mut l, text, x, y, size, size * 0.15 + 3.0, draw.palette.INK, .Center)
+    letter.write(mut l, text, x, y, size, size * 0.15, color, .Center)
+}

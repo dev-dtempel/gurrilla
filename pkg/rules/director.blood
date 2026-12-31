@@ -1,0 +1,344 @@
+namespace rules
+
+// The director keeps the rooftops busy: it decides where and when pigeons appear, sends the
+// courier and the dove on their rounds and calls the general near the end.
+
+priv const MAX_BIRDS: u64 = 26
+priv const SPAWN_GAP: f32 = 0.4
+priv const VIEW_MARGIN: f32 = 240.0
+/// How far outside the view flyers start at least, so that nobody sees them appear.
+priv const ENTRY_GAP: f32 = 60.0
+priv const EXTRA_S: f32 = 5.0
+priv const BEATS: f32 = 2.6
+
+/// Runs the spawn timers and tops up the view with pigeons.
+priv fn director(mut w: World, bird_dt: f32) {
+    if w.over { return }
+    w.courier_in -= bird_dt
+    if w.courier_in <= 0.0 {
+        w.courier_in += w.rng.range_f32(15.0, 21.0)
+        spawn_special(mut w, .Courier)
+    }
+    w.dove_in -= bird_dt
+    if w.dove_in <= 0.0 {
+        w.dove_in += w.rng.range_f32(9.0, 13.0)
+        spawn_special(mut w, .Dove)
+    }
+    w.spawn_cool -= bird_dt
+    if w.spawn_cool <= 0.0 {
+        w.spawn_cool = SPAWN_GAP
+        fill_view(mut w)
+    }
+    coos(mut w)
+}
+
+/// Spawns pigeons until the view is about as full as the round's progress asks for.
+priv fn fill_view(mut w: World) {
+    let progress = std.f32.clamp(w.elapsed / ROUND_S, 0.0, 1.0)
+    let want = 5.0 + 4.0 * progress
+    let missing = want - in_view(w).to_f32()
+    if missing < 1.0 { return }
+    spawn_one(mut w)
+    if missing >= 3.0 { spawn_one(mut w) }
+}
+
+/// Living pigeons whose body is inside the view.
+priv fn in_view(w: World) -> u64 {
+    let n: u64 = 0
+    for b in w.birds {
+        if b.pose == .Stuffed { continue }
+        let sx = screen_x(b.plane, b.x, w.cam)
+        if sx >= 0.0 && sx <= w.view_w { n += 1 }
+    }
+    n
+}
+
+/// One pigeon of a random kind: usually a flyer, often a peeker, sometimes a walker.
+priv fn spawn_one(mut w: World) {
+    if w.birds.len() >= MAX_BIRDS { return }
+    let kind = pick_kind(mut w)
+    let roll = w.rng.unit_f32()
+    let fly_share = if kind == .Cap { 0.25 } else { 0.45 }
+    let peek_share = if kind == .Cap { 0.7 } else { 0.75 }
+    if roll < fly_share {
+        spawn_flyer(mut w, kind, false)
+    } else if roll < peek_share {
+        if !peek_at(mut w, kind, pick_plane(mut w), VIEW_MARGIN) { spawn_flyer(mut w, kind, false) }
+    } else {
+        if !walk_at(mut w, kind, pick_plane(mut w), VIEW_MARGIN) { spawn_flyer(mut w, kind, false) }
+    }
+}
+
+/// Rebels with a cap are a minority of the flock.
+priv fn pick_kind(mut w: World) -> Kind {
+    if w.rng.unit_f32() < 0.3 { .Cap } else { .Street }
+}
+
+priv fn pick_plane(mut w: World) -> Plane {
+    match w.rng.below(3) {
+        0 => .Far
+        1 => .Mid
+        _ => .Near
+    }
+}
+
+/// A flyer on a random plane. It enters just outside the view unless `inside` is set.
+priv fn spawn_flyer(mut w: World, kind: Kind, inside: bool) {
+    if w.birds.len() >= MAX_BIRDS { return }
+    let plane = pick_plane(mut w)
+    let y = w.rng.range_f32(band_lo(plane), band_hi(plane))
+    let speed = w.rng.range_f32(fly_lo(plane), fly_hi(plane))
+    let from_left = w.rng.unit_f32() < 0.5
+    let dir = if from_left { 1.0 } else { -1.0 }
+    let x = flyer_x(mut w, plane, from_left, inside)
+    let _ = add_bird(mut w, kind, plane, .Fly, x, y, dir * speed)
+}
+
+/// Plane x where a flyer starts: inside the view when asked to, else just outside it or, now and
+/// then, anywhere along the plane that is out of sight.
+priv fn flyer_x(mut w: World, plane: Plane, from_left: bool, inside: bool) -> f32 {
+    let view_x = w.cam * plane.parallax()
+    if inside { return w.rng.range_f32(view_x + 80.0, view_x + w.view_w - 80.0) }
+    let lo = view_x - ENTRY_GAP
+    let hi = view_x + w.view_w + ENTRY_GAP
+    if w.rng.unit_f32() < 0.85 {
+        let m = w.rng.range_f32(0.0, 100.0)
+        return if from_left { lo - m } else { hi + m }
+    }
+    let x = w.rng.range_f32(0.0, plane.width())
+    if x > lo && x < hi { return if from_left { lo } else { hi } }
+    x
+}
+
+/// The courier and the dove cross the near or mid plane on schedule.
+priv fn spawn_special(mut w: World, kind: Kind) {
+    if w.birds.len() >= MAX_BIRDS { return }
+    let plane: Plane = if w.rng.unit_f32() < 0.5 { .Near } else { .Mid }
+    let speed = if kind == .Courier { w.rng.range_f32(380.0, 440.0) } else { w.rng.range_f32(130.0, 160.0) }
+    let from_left = w.rng.unit_f32() < 0.5
+    let dir = if from_left { 1.0 } else { -1.0 }
+    let m = w.rng.range_f32(60.0, 160.0)
+    let x = if from_left { w.cam * plane.parallax() - m } else { w.cam * plane.parallax() + w.view_w + m }
+    let y = w.rng.range_f32(band_lo(plane), band_hi(plane))
+    let _ = add_bird(mut w, kind, plane, .Fly, x, y, dir * speed)
+}
+
+/// General Gurr sweeps in through the current view.
+priv fn spawn_general(mut w: World) {
+    if w.birds.len() >= MAX_BIRDS { return }
+    let from_left = w.rng.unit_f32() < 0.5
+    let dir = if from_left { 1.0 } else { -1.0 }
+    let x = if from_left { w.cam - 120.0 } else { w.cam + w.view_w + 120.0 }
+    add_bird(mut w, .General, .Near, .Fly, x, 265.0, dir * 120.0)
+    w.events.push(.GeneralArrives)
+}
+
+/// Rises a peeker at a free perch of `plane` within `margin` of the view; false when there is none.
+priv fn peek_at(mut w: World, kind: Kind, plane: Plane, margin: f32) -> bool {
+    let n = count_on(plane, false)
+    if n == 0 { return false }
+    for _ in 0..8 {
+        let p = nth_perch(plane, w.rng.below(n))
+        if !near_view(w, plane, p.x, p.x, margin) { continue }
+        if !perch_free(w, p) { continue }
+        spawn_peek(mut w, kind, p)
+        return true
+    }
+    false
+}
+
+/// Puts a walker on a ridge of `plane` within `margin` of the view; false when there is none.
+priv fn walk_at(mut w: World, kind: Kind, plane: Plane, margin: f32) -> bool {
+    let n = count_on(plane, true)
+    if n == 0 { return false }
+    for _ in 0..8 {
+        let r = nth_ridge(plane, w.rng.below(n))
+        if !near_view(w, plane, r.x0, r.x1, margin) { continue }
+        spawn_walk(mut w, kind, r)
+        return true
+    }
+    false
+}
+
+/// Four pigeons for the opening, all inside the view: two flyers crossing it, a walker and a peeker.
+priv fn opening(mut w: World) {
+    spawn_flyer(mut w, .Street, true)
+    spawn_flyer(mut w, .Street, true)
+    if !walk_at(mut w, .Street, .Near, 0.0) { spawn_flyer(mut w, .Street, true) }
+    if !peek_at(mut w, .Street, .Near, 0.0) { spawn_flyer(mut w, .Street, true) }
+}
+
+/// Number of perches (`ridge` false) or ridges on a plane.
+priv fn count_on(plane: Plane, ridge: bool) -> u64 {
+    let n: u64 = 0
+    if ridge {
+        for r in RIDGES { if r.plane == plane { n += 1 } }
+    } else {
+        for p in PERCHES { if p.plane == plane { n += 1 } }
+    }
+    n
+}
+
+/// The `k`-th perch of a plane, counting from 0.
+priv fn nth_perch(plane: Plane, k: u64) -> Perch {
+    let n: u64 = 0
+    for p in PERCHES {
+        if p.plane != plane { continue }
+        if n == k { return p }
+        n += 1
+    }
+    PERCHES[0]
+}
+
+/// The `k`-th ridge of a plane, counting from 0.
+priv fn nth_ridge(plane: Plane, k: u64) -> Ridge {
+    let n: u64 = 0
+    for r in RIDGES {
+        if r.plane != plane { continue }
+        if n == k { return r }
+        n += 1
+    }
+    RIDGES[0]
+}
+
+/// Whether the plane range `x0`..`x1` comes within `margin` of the view.
+priv fn near_view(w: World, plane: Plane, x0: f32, x1: f32, margin: f32) -> bool {
+    let lo = w.cam * plane.parallax() - margin
+    let hi = w.cam * plane.parallax() + w.view_w + margin
+    x1 >= lo && x0 <= hi
+}
+
+priv fn perch_free(w: World, p: Perch) -> bool {
+    for b in w.birds {
+        if b.pose == .Peek && b.plane == p.plane && b.x == p.x { return false }
+    }
+    true
+}
+
+priv fn spawn_peek(mut w: World, kind: Kind, p: Perch) {
+    let scale = p.plane.scale()
+    let i = add_bird(mut w, kind, p.plane, .Peek, p.x, p.top + 60.0 * scale, 0.0)
+    let span = w.rng.range_f32(0.9, 1.8)
+    let facing = if w.rng.unit_f32() < 0.5 { -1.0 } else { 1.0 }
+    w.birds[i].rise = 0.0
+    w.birds[i].facing = facing
+    w.notes[i].top = p.top
+    w.notes[i].span = span
+}
+
+priv fn spawn_walk(mut w: World, kind: Kind, r: Ridge) {
+    let scale = r.plane.scale()
+    let speed = w.rng.range_f32(45.0, 75.0) * scale
+    let dir = if w.rng.unit_f32() < 0.5 { -1.0 } else { 1.0 }
+    let view_x = w.cam * r.plane.parallax()
+    let lo = std.f32.max(r.x0, view_x)
+    let hi = std.f32.min(r.x1, view_x + w.view_w)
+    let x = if lo < hi { w.rng.range_f32(lo, hi) } else { w.rng.range_f32(r.x0, r.x1) }
+    let i = add_bird(mut w, kind, r.plane, .Walk, x, r.top - 30.0 * scale, dir * speed)
+    let span = w.rng.range_f32(6.0, 9.0)
+    w.notes[i].x0 = r.x0
+    w.notes[i].x1 = r.x1
+    w.notes[i].top = r.top
+    w.notes[i].span = span
+}
+
+/// Adds a pigeon and its note; returns its index in `birds`.
+priv fn add_bird(mut w: World, kind: Kind, plane: Plane, pose: Pose, x: f32, y: f32, vx: f32) -> u64 {
+    let id = w.next_id
+    w.next_id += 1
+    let hp: u32 = match kind {
+        .Cap => 2
+        .General => 8
+        _ => 1
+    }
+    let b: Bird = Bird {
+        id: id,
+        kind: kind,
+        pose: pose,
+        plane: plane,
+        x: x,
+        y: y,
+        vx: vx,
+        vy: 0.0,
+        facing: if vx < 0.0 { -1.0 } else { 1.0 },
+        cycle: w.rng.unit_f32(),
+        age: 0.0,
+        hp: hp,
+        rise: 1.0,
+        tilt: 0.0,
+        look: w.rng.below(4).to_u32(),
+        bulk: if kind == .General { 2.1 } else { 1.0 },
+    }
+    let amp = w.rng.range_f32(10.0, 22.0)
+    let freq = w.rng.range_f32(1.2, 2.0)
+    let n: Note = Note {
+        x0: x,
+        x1: x,
+        top: y,
+        span: 0.0,
+        spin: 0.0,
+        amp: amp,
+        freq: freq,
+        phase: w.rng.unit_f32() * std.f32.TAU,
+        seen: false,
+    }
+    w.birds.push(b)
+    w.notes.push(n)
+    let i = w.birds.len() - 1
+    match kind {
+        .Courier => shape_path(mut w, i, 5.0, 2.5)
+        .Dove => shape_path(mut w, i, 16.0, 1.1)
+        .General => shape_path(mut w, i, 100.0, 0.6)
+        _ => ()
+    }
+    i
+}
+
+priv fn shape_path(mut w: World, i: u64, amp: f32, freq: f32) {
+    w.notes[i].amp = amp
+    w.notes[i].freq = freq
+}
+
+/// A peeker on perch `p` risen to `rise`, for callers that need one at once.
+priv fn perch_bird(mut w: World, kind: Kind, p: Perch, rise: f32) -> u64 {
+    spawn_peek(mut w, kind, p)
+    let i = w.birds.len() - 1
+    let scale = p.plane.scale()
+    w.birds[i].rise = rise
+    w.birds[i].age = 0.35
+    w.birds[i].y = p.top + (60.0 - 82.0 * rise) * scale
+    i
+}
+
+/// Coo when a pigeon comes into view for the first time, at most once per 1.2 s.
+priv fn coos(mut w: World) {
+    for i in 0..w.birds.len() {
+        if w.notes[i].seen { continue }
+        let b = w.birds[i]
+        if b.pose == .Stuffed { continue }
+        let sx = screen_x(b.plane, b.x, w.cam)
+        if sx < 0.0 || sx > w.view_w { continue }
+        w.notes[i].seen = true
+        if w.coo_cool > 0.0 || w.rng.unit_f32() >= 0.6 { continue }
+        w.coo_cool = 1.2
+        w.events.push(.Coo(sx))
+    }
+}
+
+// Flight bands ---------------------------------------------------------------------------------
+
+priv fn band_lo(plane: Plane) -> f32 {
+    match plane { .Far => 90.0, .Mid => 110.0, .Near => 100.0 }
+}
+
+priv fn band_hi(plane: Plane) -> f32 {
+    match plane { .Far => 290.0, .Mid => 330.0, .Near => 430.0 }
+}
+
+priv fn fly_lo(plane: Plane) -> f32 {
+    match plane { .Far => 90.0, .Mid => 150.0, .Near => 230.0 }
+}
+
+priv fn fly_hi(plane: Plane) -> f32 {
+    match plane { .Far => 150.0, .Mid => 230.0, .Near => 330.0 }
+}

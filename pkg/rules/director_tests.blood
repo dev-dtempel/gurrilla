@@ -1,0 +1,202 @@
+namespace rules
+
+// The director: how many pigeons, where, which kinds, and when the special guests come.
+
+priv fn kind_count(w: World, k: Kind) -> u64 {
+    let n: u64 = 0
+    for b in w.birds {
+        if b.kind == k { n += 1 }
+    }
+    n
+}
+
+test "the director keeps the view busy and never exceeds twenty-six pigeons" {
+    let w: World = World.new(3, 1280.0)
+    let sum: f32 = 0.0
+    let frames: u64 = 0
+    while w.elapsed < 60.0 {
+        World.step(mut w, Input { scroll: 0.3 }, 0.05)
+        assert w.birds.len() <= 26
+        sum += in_view(w).to_f32()
+        frames += 1
+    }
+    assert sum / frames.to_f32() >= 4.0
+    assert in_view(w) >= 3
+}
+
+test "new flyers enter just outside the view and walkers and peekers appear near it" {
+    let w = quiet(4)
+    let outside: u64 = 0
+    let n: u64 = 0
+    while n < 12 {
+        spawn_flyer(mut w, .Street, false)
+        let b = w.birds[w.birds.len() - 1]
+        let sx = screen_x(b.plane, b.x, w.cam)
+        if sx < 0.0 || sx > 1280.0 { outside += 1 }
+        n += 1
+    }
+    assert outside >= 9
+    w.birds = []
+    w.notes = []
+    assert walk_at(mut w, .Street, .Near, 240.0) && peek_at(mut w, .Street, .Near, 240.0)
+    assert w.birds[0].pose == .Walk && w.birds[1].pose == .Peek
+    for b in w.birds {
+        let sx = screen_x(b.plane, b.x, w.cam)
+        assert sx > -240.0 && sx < 1280.0 + 240.0
+    }
+}
+
+test "a flyer never appears in plain sight" {
+    let w = quiet(4)
+    for plane in [Plane.Near, .Mid, .Far] {
+        for i in 0..300 {
+            let sx = screen_x(plane, flyer_x(mut w, plane, i % 2 == 0, false), w.cam)
+            assert sx < -59.0 || sx > 1280.0 + 59.0
+        }
+    }
+}
+
+test "a peeker never shares its perch and ids stay unique" {
+    let w = quiet(4)
+    let n: u64 = 0
+    while n < 40 {
+        peek_at(mut w, .Street, pick_plane(mut w), 240.0)
+        n += 1
+    }
+    for p in PERCHES {
+        let users: u64 = 0
+        for b in w.birds {
+            if b.pose == .Peek && b.plane == p.plane && b.x == p.x { users += 1 }
+        }
+        assert users <= 1
+    }
+    for b in w.birds { assert b.id >= 1 && b.id < w.next_id }
+    assert w.birds.len() > 5
+}
+
+test "a courier comes every 15 to 21 seconds and a dove every 9 to 13, none before five" {
+    let w: World = World.new(5, 1280.0)
+    let first_courier: f32 = -1.0
+    let second_courier: f32 = -1.0
+    let first_dove: f32 = -1.0
+    let courier_before = false
+    while w.elapsed < 44.0 {
+        World.step(mut w, Input {}, 0.05)
+        let courier = kind_count(w, .Courier) > 0
+        if courier && !courier_before {
+            if first_courier < 0.0 { first_courier = w.elapsed } else if second_courier < 0.0 { second_courier = w.elapsed }
+        }
+        courier_before = courier
+        if first_dove < 0.0 && kind_count(w, .Dove) > 0 { first_dove = w.elapsed }
+        if w.elapsed < 5.0 { assert kind_count(w, .Dove) == 0 }
+    }
+    assert first_courier >= 15.0 && first_courier <= 21.5
+    assert second_courier - first_courier >= 14.9 && second_courier - first_courier <= 21.1
+    assert first_dove >= 9.0 && first_dove <= 13.1
+}
+
+test "couriers and doves fly on the near or mid plane at their own speeds" {
+    let w = quiet(6)
+    let n: u64 = 0
+    while n < 10 {
+        spawn_special(mut w, .Courier)
+        spawn_special(mut w, .Dove)
+        n += 1
+    }
+    for b in w.birds {
+        assert b.plane != .Far && b.pose == .Fly
+        let speed = b.vx.abs()
+        if b.kind == .Courier {
+            assert speed >= 380.0 && speed <= 440.0
+        } else {
+            assert speed >= 130.0 && speed <= 160.0
+        }
+    }
+}
+
+test "the general arrives once, when twenty-four seconds remain" {
+    let w = quiet(1)
+    w.general_seen = false
+    w.time_left = 24.02
+    World.step(mut w, Input {}, 0.05)
+    assert tags(w) == ["general"] && kind_count(w, .General) == 1
+    let g = w.birds[0]
+    assert g.hp == 8 && g.bulk == 2.1 && g.plane == .Near && g.pose == .Fly
+    w.time_left = 30.0
+    w.time_left = 23.0
+    World.step(mut w, Input {}, 0.0)
+    assert tags(w).len() == 0
+}
+
+test "pigeons coo when they come into view, at most once per 1.2 seconds" {
+    let w: World = World.new(9, 1280.0)
+    let last = -10.0
+    let coos: u64 = 0
+    while w.elapsed < 40.0 {
+        World.step(mut w, Input { scroll: 0.2 }, 0.05)
+        for e in w.events {
+            if e is .Coo { .. } {
+                coos += 1
+                assert w.elapsed - last >= 1.19
+                last = w.elapsed
+            }
+        }
+    }
+    assert coos >= 5
+}
+
+test "over a round the flock mixes flyers, peekers and walkers on all three planes" {
+    let w: World = World.new(13, 1280.0)
+    let poses: [f32; 3] = [0.0, 0.0, 0.0]
+    let planes: [u64; 3] = [0, 0, 0]
+    let seen: Vec<u32> = []
+    while w.elapsed < 80.0 {
+        World.step(mut w, Input {}, 0.05)
+        for b in w.birds {
+            if b.pose == .Stuffed || seen.contains(b.id) { continue }
+            let sx = screen_x(b.plane, b.x, w.cam)
+            if sx < 0.0 || sx > 1280.0 { continue }
+            seen.push(b.id)
+            if b.pose == .Fly {
+                poses[0] += 1.0
+            } else if b.pose == .Peek {
+                poses[1] += 1.0
+            } else {
+                poses[2] += 1.0
+            }
+            if b.plane == .Near {
+                planes[0] += 1
+            } else if b.plane == .Mid {
+                planes[1] += 1
+            } else {
+                planes[2] += 1
+            }
+        }
+    }
+    let total = seen.len().to_f32()
+    assert total > 30.0
+    assert poses[0] / total > 0.3 && poses[0] / total < 0.6
+    assert poses[1] / total > 0.2 && poses[1] / total < 0.45
+    assert poses[2] / total > 0.15 && poses[2] / total < 0.4
+    assert planes[0] > 0 && planes[1] > 0 && planes[2] > 0
+}
+
+test "caps are mostly peekers and walkers and every pigeon has a look" {
+    let w: World = World.new(8, 1280.0)
+    let grounded: u64 = 0
+    let caps: u64 = 0
+    let seen: Vec<u32> = []
+    while w.elapsed < 80.0 {
+        World.step(mut w, Input {}, 0.05)
+        for b in w.birds {
+            assert b.look <= 3
+            if b.kind != .Cap || seen.contains(b.id) { continue }
+            let sx = screen_x(b.plane, b.x, w.cam)
+            if sx < 0.0 || sx > 1280.0 || b.pose == .Stuffed { continue }
+            seen.push(b.id)
+            caps += 1
+            if b.pose != .Fly { grounded += 1 }
+        }
+    }
+    assert caps >= 8 && grounded * 10 >= caps * 6
+}

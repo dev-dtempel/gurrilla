@@ -1,0 +1,145 @@
+namespace preview.flock
+
+/// `node tools/preview/render.mjs preview.flock.main out.png 1600 1000`
+pub fn main() fails { std.sys.IoError, NotFound } {
+    let l: draw.List = draw.List.new()
+    background(mut l)
+    title(mut l)
+    street_looks(mut l)
+    kind_line(mut l)
+    pose_line(mut l)
+    wing_line(mut l)
+    scale_line(mut l)
+    let fx: flock.Fx = effect_sheet(mut l)
+    flock.draw_cannon(mut l, 1600.0, 850.0, 400.0, fx.recoil(), true)
+    provide { std.sys.Host } { preview.save(l)? }
+}
+
+priv fn background(mut l: draw.List) {
+    let stops: [draw.Stop; 3] = [
+        draw.Stop { at: 0.0, color: draw.palette.SKY_TOP }
+        draw.Stop { at: 0.58, color: draw.palette.SKY_MID }
+        draw.Stop { at: 1.0, color: draw.palette.SKY_LOW }
+    ]
+    l.begin()
+    l.rect(0.0, 0.0, 1600.0, 1000.0)
+    l.fill_linear(0.0, 0.0, 0.0, 1000.0, stops)
+    l.disc(1430.0, 90.0, 52.0, draw.with_alpha(draw.palette.SUN, 0.65))
+    l.oval(210.0, 90.0, 120.0, 16.0, 0.0, draw.with_alpha(draw.palette.CREAM, 0.12))
+    l.oval(730.0, 275.0, 150.0, 18.0, 0.0, draw.with_alpha(draw.palette.CREAM, 0.1))
+    l.bar(0.0, 948.0, 1600.0, 52.0, draw.palette.PLUM)
+    l.shape([0.0, 950.0, 160.0, 880.0, 320.0, 950.0], draw.palette.ROOF_DARK)
+    l.shape([1180.0, 950.0, 1400.0, 865.0, 1600.0, 950.0], draw.palette.ROOF_DARK)
+}
+
+priv fn label(mut l: draw.List, text: str, x: f32, y: f32, size: f32, color: u32) {
+    letter.write(mut l, text, x, y, size, size * 0.14 + 2.4, draw.palette.INK, .Center)
+    letter.write(mut l, text, x, y, size, size * 0.14, color, .Center)
+}
+
+priv fn title(mut l: draw.List) {
+    label(mut l, "GURRILLA - CHARAKTERE UND EFFEKTE", 800.0, 52.0, 30.0, draw.palette.CREAM)
+    label(mut l, "STREET LOOKS", 410.0, 94.0, 18.0, draw.palette.CREAM)
+    label(mut l, "THE FLOCK", 1240.0, 94.0, 18.0, draw.palette.CREAM)
+    label(mut l, "POSES", 500.0, 292.0, 18.0, draw.palette.CREAM)
+    label(mut l, "WING PHASES", 365.0, 510.0, 18.0, draw.palette.CREAM)
+    label(mut l, "PLANE SCALES", 1030.0, 510.0, 18.0, draw.palette.CREAM)
+}
+
+priv fn bird(x: f32, y: f32, kind: rules.Kind, pose: rules.Pose, plane: rules.Plane, look: u32, cycle: f32, hp: u32, bulk: f32) -> rules.Bird {
+    rules.Bird {
+        id: look + 1
+        kind
+        pose
+        plane
+        x
+        y
+        vx: 0.0
+        vy: 0.0
+        facing: 1.0
+        cycle
+        age: 0.4
+        hp
+        rise: 1.0
+        tilt: if pose == .Stuffed { 0.28 } else { 0.0 }
+        look
+        bulk
+    }
+}
+
+priv fn street_looks(mut l: draw.List) {
+    let names: [str; 4] = ["BLUE", "SCARF", "SPECS", "PAPER"]
+    for i in 0..4u64 {
+        let x: f32 = 130.0 + i.to_f32() * 190.0
+        flock.draw_bird(mut l, bird(x, 178.0, .Street, .Walk, .Mid, i.to_u32(), 0.18, 1, 1.0), 0.0, 0.15)
+        label(mut l, names[i], x, 239.0, 16.0, draw.palette.CREAM)
+    }
+}
+
+priv fn kind_line(mut l: draw.List) {
+    flock.draw_bird(mut l, bird(920.0, 177.0, .Street, .Fly, .Mid, 0, 0.12, 1, 1.0), 0.0, 0.1)
+    flock.draw_bird(mut l, bird(1100.0, 178.0, .Cap, .Walk, .Mid, 0, 0.3, 2, 1.0), 0.0, 0.1)
+    flock.draw_bird(mut l, bird(1280.0, 177.0, .Courier, .Fly, .Mid, 0, 0.32, 1, 1.0), 0.0, 0.1)
+    flock.draw_bird(mut l, bird(1470.0, 178.0, .Dove, .Walk, .Mid, 0, 0.2, 1, 1.0), 0.0, 0.1)
+    label(mut l, "STREET", 920.0, 239.0, 15.0, draw.palette.CREAM)
+    label(mut l, "CAP", 1100.0, 239.0, 15.0, draw.palette.CREAM)
+    label(mut l, "COURIER", 1280.0, 239.0, 15.0, draw.palette.CREAM)
+    label(mut l, "DOVE", 1470.0, 239.0, 15.0, draw.palette.CREAM)
+}
+
+priv fn pose_line(mut l: draw.List) {
+    let poses: [rules.Pose; 4] = [.Fly, .Walk, .Peek, .Stuffed]
+    let names: [str; 4] = ["FLY", "WALK", "PEEK", "STUFFED"]
+    for i in 0..4u64 {
+        let x: f32 = 170.0 + i.to_f32() * 225.0
+        flock.draw_bird(mut l, bird(x, 390.0, .Street, poses[i], .Near, 0, 0.17, 1, 1.0), 0.0, 0.25)
+        label(mut l, names[i], x, 480.0, 16.0, draw.palette.CREAM)
+    }
+}
+
+priv fn wing_line(mut l: draw.List) {
+    for i in 0..6u64 {
+        let x: f32 = 70.0 + i.to_f32() * 100.0
+        flock.draw_bird(mut l, bird(x, 610.0, .Street, .Fly, .Mid, 0, i.to_f32() / 6.0, 1, 1.0), 0.0, 0.4)
+        label(mut l, "${i}", x, 684.0, 13.0, draw.palette.CREAM)
+    }
+}
+
+priv fn scale_line(mut l: draw.List) {
+    let planes: [rules.Plane; 3] = [.Far, .Mid, .Near]
+    let names: [str; 3] = ["FAR 0.45", "MID 0.75", "NEAR 1.2"]
+    for i in 0..3u64 {
+        let x: f32 = 720.0 + i.to_f32() * 190.0
+        flock.draw_bird(mut l, bird(x, 610.0, .Street, .Walk, planes[i], 0, 0.17, 1, 1.0), 0.0, 0.75)
+        label(mut l, names[i], x, 692.0, 14.0, draw.palette.CREAM)
+    }
+    flock.draw_bird(mut l, bird(1430.0, 632.0, .General, .Walk, .Near, 0, 0.17, 6, 2.1), 0.0, 0.65)
+    label(mut l, "GENERAL GURR", 1430.0, 790.0, 17.0, draw.palette.CREAM)
+}
+
+priv fn effect_sheet(mut l: draw.List) -> flock.Fx {
+    let fx: flock.Fx = flock.Fx.new(2026)
+    let events: Vec<rules.Event> = [
+        .Shot { x: 850.0, y: 400.0 }
+        .Hit { x: 190.0, y: 840.0, kind: .Street, size: 1.0, points: 100 }
+        .DoveHit { x: 65.0, y: 875.0, size: 0.8, lost: 50 }
+        .ExtraTime { x: 420.0, y: 850.0, seconds: 5.0 }
+        .CapOff { x: 620.0, y: 850.0, size: 1.0 }
+        .Miss { x: 760.0, y: 895.0 }
+        .PropHit { kind: .Vane, x: 900.0, y: 870.0, points: 20 }
+        .ComboUp { level: 3 }
+    ]
+    fx.absorb(events, 1600.0)
+    fx.step(0.1)
+    let shot: Vec<rules.Event> = [.Shot { x: 850.0, y: 400.0 }]
+    fx.absorb(shot, 1600.0)
+    fx.step(0.035)
+    fx.draw(mut l)
+    label(mut l, "HIT / MISS / CAP / BONUS / COMBO", 475.0, 972.0, 16.0, draw.palette.CREAM)
+    flock.draw_sight(mut l, 1090.0, 865.0, 0, false, 0.2)
+    flock.draw_sight(mut l, 1200.0, 865.0, 7, true, 0.2)
+    flock.draw_roll(mut l, 1330.0, 865.0, 1.2, -0.2)
+    flock.draw_roll(mut l, 1390.0, 865.0, 1.8, 0.25)
+    label(mut l, "EMPTY / HOT / ROLLS", 1240.0, 930.0, 14.0, draw.palette.CREAM)
+    fx
+}

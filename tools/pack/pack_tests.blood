@@ -1,0 +1,101 @@
+namespace pack
+
+test "join strips imports and export keywords" {
+    let a = "import { x } from \"./x.js\";\nexport function f() { return 1 }\n"
+    let b = "export const N = 2\nconst inner = 3\n"
+    let joined = join_modules([a, b]) ?? ""
+    assert !joined.contains("import ")
+    assert !joined.contains("export ")
+    assert joined.contains("function f() { return 1 }")
+    assert joined.contains("const N = 2")
+    assert joined.contains("const inner = 3")
+}
+
+test "join keeps indented lines untouched" {
+    let src = "export function g() {\n  const v = 1\n  return v\n}\n"
+    let joined = join_modules([src]) ?? ""
+    assert joined.contains("  const v = 1\n")
+    assert joined.starts_with("function g() {")
+}
+
+test "join refuses what would leave the page blank" {
+    for line in ["import {", "export { a };", "export default 3;", "export * from \"./x.js\";"] {
+        let r = try join_modules([line.clone()])
+        assert r.is_err()
+    }
+}
+
+test "escape neutralises closing script tags in any letter case" {
+    let js = "const s = \"</script>\"; const t = \"</Script>\" // </SCRIPT"
+    let safe = escape_script(js)
+    assert !safe.contains("</")
+    assert safe.contains("<\\/script") && safe.contains("<\\/Script") && safe.contains("<\\/SCRIPT")
+    assert !escape_script("const t = \"<!-- <script>\"").contains("<!--")
+}
+
+test "a style sheet cannot end its element early" {
+    let good = try check_style("a > b { color: red } /* < */")
+    assert good.is_ok()
+    for css in ["/* </style> */", "a{}</Style>"] {
+        let bad = try check_style(css)
+        assert bad.is_err()
+    }
+}
+
+test "a comment cannot end early" {
+    assert comment(["a --> b\n", "c"]) == "<!--\na - -> b\nc-->"
+    assert comment(["-", "-->"]) == "<!--\n- - ->-->"
+}
+
+test "marker replacement swaps the marker" {
+    let html = "<!-- pack:csp -->"
+    assert (replace_marker(html, "<!-- pack:csp -->", "<meta>") ?? "") == "<meta>"
+}
+
+test "missing marker fails" {
+    let r = try replace_marker("abc", "x", "y")
+    assert r.is_err()
+}
+
+test "csp hash is base64 sha256" {
+    assert csp_hash("") == "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
+    assert csp_hash("abc") == "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0="
+}
+
+test "data element wraps base64" {
+    let el = data_element("gurr-wasm", b"AB")
+    assert el.contains("id=\"gurr-wasm\"")
+    assert el.contains(">QUI=<")
+    assert el.starts_with("<script type=\"application/octet-stream\"")
+}
+
+/// A page with every marker the packer replaces.
+priv const PAGE: str = "<head><!-- pack:csp --><link rel=\"icon\" href=\"../assets/icon.svg\" type=\"image/svg+xml\"><link rel=\"stylesheet\" href=\"./style.css\"></head><!-- pack:data --><script type=\"module\" src=\"./main.js\"></script><!-- pack:licences -->"
+
+test "build_html inlines everything" {
+    let html = build_html(Parts { page: PAGE, icon: [65, 66], css: "body{}", script: "const a = 1", wasm: [0, 1], sounds: [], licences: ["free for all"] }) ?? ""
+    assert html.contains("<style>body{}</style>")
+    assert html.contains("<script type=\"module\">const a = 1</script>")
+    assert html.contains("href=\"data:image/svg+xml;base64,QUI=\"")
+    assert html.contains("sha256-")
+    assert html.contains("wasm-unsafe-eval")
+    assert html.contains("id=\"gurr-wasm\"")
+    assert html.contains("<!--\nfree for all-->")
+    assert !html.contains("pack:")
+    assert !html.contains("../assets")
+}
+
+test "build_html numbers sound slots" {
+    let html = build_html(Parts { page: PAGE, icon: [], css: "", script: "", wasm: [], sounds: [[65], []], licences: [] }) ?? ""
+    assert html.contains("id=\"gurr-sfx-0\"")
+    assert html.contains("id=\"gurr-sfx-1\"")
+    assert !html.contains("gurr-sfx-2")
+}
+
+test "the page of the game has every marker" {
+    provide { std.sys.Host } {
+        let page = std.sys.Fs.read_text("web/index.html") ?? ""
+        let html = build_html(Parts { page: page, icon: [], css: "", script: "", wasm: [], sounds: [], licences: [] }) ?? ""
+        assert html.contains("Gurrilla") && !html.contains("./main.js") && !html.contains("pack:")
+    }
+}

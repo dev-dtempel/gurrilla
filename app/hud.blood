@@ -1,0 +1,94 @@
+namespace gurrilla
+
+// The heads-up display of a round: points, time, multiplier, pause button and the bag of rolls.
+
+priv const TEXT_RIM: u32 = 0x2a1836d9
+
+pub fn App.paint_hud(mut a: App) {
+    a.paint_points()
+    a.paint_time()
+    a.paint_level()
+    paint_pause_button(mut a.frame, a.view_w - 44.0, 44.0)
+    a.paint_bag()
+}
+
+fn App.paint_points(mut a: App) {
+    letter.write_rimmed(mut a.frame, "KRÜMEL", 30.0, 42.0, 15.0, 2.8, draw.palette.BUTTER, TEXT_RIM, .Left)
+    letter.write_rimmed(mut a.frame, grouped(a.shown.round().to_u32()), 30.0, 92.0, 38.0, 6.4, draw.palette.CREAM, TEXT_RIM, .Left)
+}
+
+/// The clock turns red and beats in the last ten seconds.
+fn App.paint_time(mut a: App) {
+    let left: f32 = std.f32.ceil(a.world.time_left)
+    let hurry: bool = left <= 10.0
+    let beat: f32 = if hurry { 1.0 + 0.12 * std.f32.max(0.0, 1.0 - (left - a.world.time_left) * 4.0) } else { 1.0 }
+    let color: u32 = if hurry { draw.palette.TOMATO } else if a.world.slow > 0.0 { draw.palette.MINT } else { draw.palette.CREAM }
+    letter.write_rimmed(mut a.frame, clock_text(left.to_u32()), a.view_w * 0.5, 72.0, 44.0 * beat, 7.2, color, TEXT_RIM, .Center)
+    if a.world.slow > 0.0 {
+        letter.write_rimmed(mut a.frame, "ZEITLUPE", a.view_w * 0.5, 104.0, 15.0, 2.8, draw.palette.MINT, TEXT_RIM, .Center)
+    }
+}
+
+/// Multiplier with four pips that fill up towards the next one.
+fn App.paint_level(mut a: App) {
+    let x: f32 = a.view_w - 100.0
+    let top: bool = a.world.level == 5
+    let color: u32 = if a.world.level > 1 { draw.palette.BUTTER } else { draw.palette.CREAM }
+    letter.write_rimmed(mut a.frame, "×${a.world.level}", x, 62.0, 32.0, 5.6, color, TEXT_RIM, .Right)
+    for i in 0..4u32 {
+        let px: f32 = x - 62.0 + i.to_f32() * 18.0
+        let full: bool = top || i < a.world.streak
+        a.frame.disc(px, 84.0, 7.0, draw.palette.INK)
+        a.frame.disc(px, 84.0, 4.6, if full { draw.palette.CRUST } else { draw.palette.PLUM })
+    }
+}
+
+fn paint_pause_button(mut l: draw.List, x: f32, y: f32) {
+    l.disc(x, y, 25.0, TEXT_RIM)
+    l.ring(x, y, 24.0, draw.palette.CREAM, 3.0)
+    l.panel(x - 9.0, y - 10.0, 6.0, 20.0, 2.0, draw.palette.CREAM)
+    l.panel(x + 3.0, y - 10.0, 6.0, 20.0, 2.0, draw.palette.CREAM)
+}
+
+/// A paper bag with the rolls that are left standing in front of it.
+fn App.paint_bag(mut a: App) {
+    let x: f32 = a.view_w - 222.0
+    let y: f32 = 672.0
+    let is_free: bool = a.world.free > 0.0
+    let empty: bool = a.world.rolls == 0 && !is_free && !a.world.reloading
+    let ground: u32 = if empty && a.clock.fract() < 0.5 { draw.palette.TOMATO } else { draw.palette.INK }
+    a.frame.panel(x - 12.0, y - 34.0, 222.0, 66.0, 16.0, draw.with_alpha(ground, 0.72))
+    let shown: u32 = if is_free { rules.BAG } else { a.world.rolls }
+    for i in 0..rules.BAG {
+        let rx: f32 = x + 14.0 + i.to_f32() * 28.5
+        if i < shown {
+            let hop: f32 = if is_free { std.f32.abs(std.f32.sin(a.clock * 7.0 + i.to_f32() * 0.7)) * 5.0 } else { 0.0 }
+            flock.draw_roll(mut a.frame, rx, y - hop, 1.05, 0.12)
+        } else {
+            a.frame.disc(rx, y, 5.0, draw.with_alpha(draw.palette.CREAM, 0.22))
+        }
+    }
+    if a.world.reloading && a.world.rolls < rules.BAG {
+        let rx: f32 = x + 14.0 + a.world.rolls.to_f32() * 28.5
+        a.frame.save()
+        a.frame.alpha(a.world.reload_progress)
+        flock.draw_roll(mut a.frame, rx, y - 20.0 * (1.0 - a.world.reload_progress), 1.05, 0.12)
+        a.frame.restore()
+    }
+    let label: str = if is_free { "FREIE BRÖTCHEN!" } else if a.world.reloading { "LADE NACH ..." } else if a.touch { "TIPPEN: NACHLADEN" } else { "RECHTSKLICK: NACHLADEN" }
+    letter.write_rimmed(mut a.frame, label, a.view_w - 123.0, y + 26.0, 10.5, 2.0, if empty { draw.palette.BUTTER } else { draw.palette.CREAM }, TEXT_RIM, .Center)
+}
+
+/// Seconds as minutes and seconds: 83 is "1:23".
+pub fn clock_text(seconds: u32) -> str {
+    let rest: u32 = seconds % 60
+    if rest < 10 { "${seconds / 60}:0$rest" } else { "${seconds / 60}:$rest" }
+}
+
+/// A number with dots between thousands, the German way.
+pub fn grouped(n: u32) -> str {
+    if n < 1000 { return "$n" }
+    let rest: u32 = n % 1000
+    let pad: str = if rest < 10 { "00" } else if rest < 100 { "0" } else { "" }
+    "${grouped(n / 1000)}.$pad$rest"
+}

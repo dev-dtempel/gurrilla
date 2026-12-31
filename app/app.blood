@@ -1,0 +1,428 @@
+namespace gurrilla
+
+// The game around the round: screens, input and time. The rules live in `pkg/rules`, the artwork in
+// `pkg/scene` and `pkg/flock`.
+
+/// Keys the host reports by number; codes from 32 on are typed characters.
+pub const KEY_LEFT: u32 = 1
+pub const KEY_RIGHT: u32 = 2
+pub const KEY_RELOAD: u32 = 3
+pub const KEY_ENTER: u32 = 4
+pub const KEY_PAUSE: u32 = 5
+pub const KEY_MUTE: u32 = 6
+pub const KEY_ERASE: u32 = 7
+
+/// Time between hitting a sign and what it does.
+priv const STRIKE_S: f32 = 0.24
+/// How long the town goes on after the last second.
+priv const ENDING_S: f32 = 1.7
+/// How long the screens after a round ignore trigger and keys, which may still be hot.
+priv const SETTLE_S: f32 = 0.6
+
+@derive(Copy, Eq, Show)
+pub enum Screen {
+    Title
+    Round
+    Pause
+    Name
+    Result
+}
+
+pub struct App {
+    pub frame: draw.List
+    pub cues: Cues
+    pub board: Board
+    /// Set when settings or scores changed and should be saved.
+    pub dirty: bool
+    pub screen: Screen
+    pub world: rules.World
+    fx: flock.Fx
+    view_w: f32
+    x: f32
+    y: f32
+    /// The last pointer was a finger: no sight, no scrolling at the edges.
+    touch: bool
+    /// Whether a pointer was seen at all.
+    pointed: bool
+    calm: bool
+    clock: f32
+    /// Seconds on this screen.
+    since: f32
+    fire: bool
+    reload: bool
+    drag: f32
+    left: bool
+    right: bool
+    /// The sign that was just hit and the seconds until it acts.
+    struck: Option<Act>
+    strike_left: f32
+    /// Points on display; they count up to the real ones.
+    shown: f32
+    banner: str
+    banner_left: f32
+    banner_time: f32
+    /// Seconds until the round makes way for its result; 0 while it is running.
+    ending: f32
+    seed: u64
+}
+
+pub fn App.new(seed: u64) -> App {
+    App {
+        frame: draw.List.new()
+        cues: Cues.new()
+        board: Board.new()
+        dirty: false
+        screen: .Title
+        world: rules.World.new(seed, 1280.0)
+        fx: flock.Fx.new(seed)
+        view_w: 1280.0
+        x: 640.0
+        y: 560.0
+        touch: false
+        pointed: false
+        calm: false
+        clock: 0.0
+        since: 0.0
+        fire: false
+        reload: false
+        drag: 0.0
+        left: false
+        right: false
+        struck: .None
+        strike_left: 0.0
+        shown: 0.0
+        banner: ""
+        banner_left: 0.0
+        banner_time: 1.0
+        ending: 0.0
+        seed: seed
+    }
+}
+
+// Input ----------------------------------------------------------------------------------------
+
+pub fn App.resize(mut a: App, view_w: f32) {
+    a.view_w = std.f32.clamp(view_w, rules.MIN_VIEW_W, rules.MAX_VIEW_W)
+}
+
+pub fn App.set_calm(mut a: App, on: bool) { a.calm = on }
+
+pub fn App.point(mut a: App, x: f32, y: f32, touch: bool) {
+    a.x = x
+    a.y = y
+    a.touch = touch
+    a.pointed = true
+}
+
+/// The trigger (0) or the reload button (2).
+pub fn App.press(mut a: App, button: u32) {
+    if button == 2 {
+        a.reload = a.screen == .Round
+        return
+    }
+    if a.struck.is_some() || a.is_settling() { return }
+    if a.sign_at(a.x, a.y) is .Some(act) {
+        a.hit_sign(act)
+        return
+    }
+    a.fire = a.screen == .Round || a.screen == .Title
+}
+
+/// Whether the round ended only a moment ago.
+fn App.is_settling(a: App) -> bool { (a.screen == .Name || a.screen == .Result) && a.since < SETTLE_S }
+
+/// A finger dragged the town by `dx` stage units.
+pub fn App.drag_town(mut a: App, dx: f32) {
+    if a.screen == .Round { a.drag += dx }
+}
+
+pub fn App.key(mut a: App, code: u32, down: bool) {
+    if code == KEY_LEFT { a.left = down }
+    if code == KEY_RIGHT { a.right = down }
+    if !down || (a.is_settling() && code != KEY_MUTE) { return }
+    if a.screen == .Name {
+        a.name_key(code)
+        return
+    }
+    match code {
+        KEY_MUTE => a.act(.Mute)
+        KEY_RELOAD => a.reload_key()
+        KEY_ENTER => a.enter_key()
+        KEY_PAUSE => a.pause_key()
+        _ => ()
+    }
+}
+
+fn App.name_key(mut a: App, code: u32) {
+    match code {
+        KEY_ENTER | KEY_PAUSE => a.act(.Done)
+        KEY_ERASE => a.act(.Erase)
+        _ => {
+            if code >= 32 {
+                a.board.type_in(code)
+                a.cues.plain(CLICK, 0.4)
+            }
+        }
+    }
+}
+
+fn App.reload_key(mut a: App) {
+    if a.screen == .Round { a.reload = true }
+    if a.screen == .Title { a.act(.Start) }
+}
+
+fn App.enter_key(mut a: App) {
+    match a.screen {
+        .Title => a.act(.Start)
+        .Pause => a.act(.Resume)
+        .Result => a.act(.Again)
+        _ => ()
+    }
+}
+
+fn App.pause_key(mut a: App) {
+    match a.screen {
+        .Round => a.act(.Pause)
+        .Pause => a.act(.Resume)
+        .Result => a.act(.Quit)
+        _ => ()
+    }
+}
+
+/// The page lost focus: a running round pauses.
+pub fn App.blur(mut a: App) {
+    a.left = false
+    a.right = false
+    if a.screen == .Round && a.ending <= 0.0 { a.go(.Pause) }
+}
+
+/// Whether typed characters belong to the game right now. They stop with the hit on a sign.
+pub fn App.wants_text(a: App) -> bool { a.screen == .Name && a.struck.is_none() }
+
+pub fn App.sign_at(a: App, x: f32, y: f32) -> Option<Act> {
+    for s in a.signs() {
+        if s.covers(x, y) { return .Some(s.act) }
+    }
+    .None
+}
+
+/// Signs swing before they act; the buttons of a running round act at once.
+fn App.hit_sign(mut a: App, act: Act) {
+    if act == .Reload {
+        a.reload = true
+        return
+    }
+    if act == .Pause || act == .Erase {
+        a.act(act)
+        return
+    }
+    a.struck = .Some(act)
+    a.strike_left = STRIKE_S
+    a.cues.plain(SHOT, 0.6)
+    // During a pause the effects stand still, so none may start.
+    if a.screen != .Pause { a.fx.absorb([.Shot { x: a.x, y: a.y }], a.view_w) }
+}
+
+fn App.act(mut a: App, act: Act) {
+    a.cues.plain(CLICK, 0.6)
+    match act {
+        .Start | .Again => a.start_round()
+        .Mute => {
+            a.board.muted = !a.board.muted
+            a.cues.muted = a.board.muted
+            a.dirty = true
+        }
+        .Pause => {
+            if a.ending <= 0.0 { a.go(.Pause) }
+        }
+        .Reload => a.reload = true
+        .Resume => a.go(.Round)
+        .Quit => a.show_title()
+        .Done => a.enter_name()
+        .Erase => a.board.erase()
+    }
+}
+
+// Screens --------------------------------------------------------------------------------------
+
+fn App.go(mut a: App, screen: Screen) {
+    a.screen = screen
+    a.since = 0.0
+    a.struck = .None
+    a.fire = false
+    a.reload = false
+    a.drag = 0.0
+}
+
+fn App.fresh_world(mut a: App) {
+    a.seed = next_seed(a.seed)
+    a.world = rules.World.new(a.seed, a.view_w)
+    a.fx = flock.Fx.new(a.seed)
+    a.shown = 0.0
+    a.ending = 0.0
+}
+
+/// The seed of the next round, so that no two rounds are alike.
+@overflow(wrap)
+priv fn next_seed(seed: u64) -> u64 { seed * 6364136223846793005 + 1442695040888963407 }
+
+pub fn App.start_round(mut a: App) {
+    a.fresh_world()
+    a.go(.Round)
+    a.announce("LOS GEHT'S!", 1.4)
+}
+
+fn App.show_title(mut a: App) {
+    a.fresh_world()
+    a.banner_left = 0.0
+    a.go(.Title)
+}
+
+fn App.finish_round(mut a: App) {
+    a.banner_left = 0.0
+    a.shown = 0.0
+    a.go(if a.board.place(a.world.score).is_some() { .Name } else { .Result })
+}
+
+fn App.enter_name(mut a: App) {
+    a.board.name = tidy(a.board.name)
+    a.board.enter(a.world.score, a.board.name.clone())
+    a.dirty = true
+    a.go(.Result)
+}
+
+fn App.announce(mut a: App, text: str, seconds: f32) {
+    a.banner = text.clone()
+    a.banner_left = seconds
+    a.banner_time = seconds
+}
+
+// Time -----------------------------------------------------------------------------------------
+
+pub fn App.advance(mut a: App, dt: f32) {
+    let d: f32 = if dt > 0.0 { std.f32.min(dt, 0.1) } else { 0.0 }
+    a.clock += d
+    a.since += d
+    if a.struck is .Some(act) {
+        a.strike_left -= d
+        if a.strike_left <= 0.0 {
+            a.struck = .None
+            a.act(act)
+        }
+    }
+    if a.screen == .Pause { return }
+    a.banner_left = std.f32.max(0.0, a.banner_left - d)
+    // The rules take steps of at most 1/20 s.
+    a.step_town(d * 0.5)
+    a.step_town(d * 0.5)
+    a.count_up(d)
+    if a.screen == .Round && a.ending > 0.0 {
+        a.ending -= d
+        if a.ending <= 0.0 { a.finish_round() }
+    }
+}
+
+fn App.step_town(mut a: App, d: f32) {
+    let ticking: f32 = std.f32.ceil(a.world.time_left)
+    let before: f32 = a.world.cam
+    a.world.step(a.town_input(d), d)
+    a.fire = false
+    a.reload = false
+    a.drag = 0.0
+    a.fx.scroll(before - a.world.cam)
+    a.fx.absorb(a.world.events, a.view_w)
+    a.fx.step(d)
+    match a.screen {
+        .Title => a.keep_drifting()
+        .Round => a.follow_round(ticking)
+        _ => ()
+    }
+}
+
+fn App.town_input(a: App, d: f32) -> rules.Input {
+    if a.screen != .Round {
+        return rules.Input {
+            view_w: a.view_w
+            aim_x: a.x
+            aim_y: a.y
+            fire: a.fire
+            drag: if a.calm { 0.0 } else { std.f32.sin(a.clock * 0.09) * 26.0 * d }
+            edge_scroll: false
+        }
+    }
+    let keys: f32 = if a.right { 1.0 } else { 0.0 } - if a.left { 1.0 } else { 0.0 }
+    rules.Input {
+        view_w: a.view_w
+        aim_x: a.x
+        aim_y: a.y
+        fire: a.fire && a.ending <= 0.0
+        reload: a.reload
+        scroll: keys
+        drag: a.drag
+        edge_scroll: a.pointed && !a.touch
+    }
+}
+
+/// The town on the title never reaches the end of its round and never runs out of rolls.
+fn App.keep_drifting(mut a: App) {
+    a.world.time_left = rules.ROUND_S
+    a.world.elapsed = std.f32.min(a.world.elapsed, 20.0)
+    a.world.rolls = rules.BAG
+    for e in a.world.events {
+        match e {
+            .Shot { .. } | .Hit { .. } | .CapOff { .. } | .DoveHit { .. } | .PropHit { .. } => a.cues.hear(e, a.view_w)
+            _ => ()
+        }
+    }
+}
+
+fn App.follow_round(mut a: App, ticking: f32) {
+    for e in a.world.events {
+        a.cues.hear(e, a.view_w)
+        match e {
+            .GeneralArrives => a.announce("GENERAL GURR!", 2.0)
+            .LastSeconds => a.announce("NOCH 10 SEKUNDEN!", 1.6)
+            .PropHit { kind, .. } => {
+                if kind == .Clock { a.announce("ZEITLUPE!", 1.2) }
+                if kind == .Basket { a.announce("FREIE BRÖTCHEN!", 1.2) }
+            }
+            .RoundOver => {
+                a.announce("FEIERABEND!", ENDING_S)
+                a.ending = ENDING_S
+            }
+            _ => ()
+        }
+    }
+    let now: f32 = std.f32.ceil(a.world.time_left)
+    if now < ticking && now < 10.0 && now > 0.0 { a.cues.play(TICK, 0.5, 0.0, if now <= 3.0 { 1.3 } else { 1.0 }) }
+}
+
+/// Lets the points on display run after the real ones.
+fn App.count_up(mut a: App, d: f32) {
+    let goal: f32 = a.world.score.to_f32()
+    let speed: f32 = std.f32.max(120.0, std.f32.abs(goal - a.shown) * 7.0)
+    a.shown += std.f32.clamp(goal - a.shown, -speed * d, speed * d)
+}
+
+// Sound and storage ----------------------------------------------------------------------------
+
+pub fn App.music_level(a: App) -> f32 {
+    if a.board.muted { return 0.0 }
+    match a.screen {
+        .Title => 0.42
+        .Round => 0.3
+        .Pause => 0.1
+        _ => 0.3
+    }
+}
+
+/// 1 while a round is on, 0 for the title music.
+pub fn App.music_part(a: App) -> u32 { if a.screen == .Round || a.screen == .Pause { 1 } else { 0 } }
+
+pub fn App.load(mut a: App, data: [u8]) {
+    let text: str = std.text.from_utf8_slice(data) catch { std.Malformed { .. } => return }
+    a.board.load(text)
+    a.cues.muted = a.board.muted
+}
+
+pub fn App.save_text(a: App) -> str { a.board.save_text() }

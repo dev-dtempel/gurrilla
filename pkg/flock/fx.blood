@@ -1,0 +1,156 @@
+namespace flock
+
+priv const MAX_PARTICLES: u64 = 400
+
+@derive(Copy, Eq)
+priv enum PKind {
+    Feather
+    Crumb
+    Puff
+    Spark
+    Star
+    Cap
+    Label
+    Ring
+    Roll
+    Clock
+}
+
+priv struct Particle {
+    kind: PKind
+    life: f32
+    max: f32
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+    rot: f32
+    spin: f32
+    size: f32
+    color: u32
+    text: str
+}
+
+/// Fixed-size particle pool and the two cannon feedback envelopes.
+pub struct Fx {
+    parts: Vec<Particle>
+    rng: std.rand.Rng
+    shake_amount: f32
+    recoil_amount: f32
+    last_x: f32
+    last_y: f32
+    next: u64
+}
+
+pub fn Fx.new(seed: u64) -> Fx {
+    Fx {
+        parts: Vec.filled(MAX_PARTICLES, empty_particle())
+        rng: std.rand.seeded(seed)
+        shake_amount: 0.0
+        recoil_amount: 0.0
+        last_x: 0.0
+        last_y: 0.0
+        next: 0
+    }
+}
+
+priv fn empty_particle() -> Particle {
+    Particle { kind: .Crumb, life: 0.0, max: 1.0, x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, rot: 0.0, spin: 0.0, size: 1.0, color: draw.palette.CREAM, text: "" }
+}
+
+/// Turns simulation events into short-lived, stage-space artwork.
+pub fn Fx.absorb(mut f: Fx, events: Vec<rules.Event>, view_w: f32) {
+    for e in events {
+        match e {
+            .Shot { x, y } => shot_fx(mut f, x, y, view_w)
+            .Miss { x, y } => miss_fx(mut f, x, y)
+            .Hit { x, y, kind, size, points } => {
+                f.last_x = x
+                f.last_y = y
+                hit_fx(mut f, x, y, kind, size, points)
+            }
+            .CapOff { x, y, size } => cap_off_fx(mut f, x, y, size)
+            .DoveHit { x, y, size, lost } => {
+                f.last_x = x
+                f.last_y = y
+                dove_fx(mut f, x, y, size, lost)
+            }
+            .ExtraTime { x, y, seconds } => extra_time_fx(mut f, x, y, seconds)
+            .PropHit { x, y, points, .. } => {
+                f.last_x = x
+                f.last_y = y
+                prop_fx(mut f, x, y, points)
+            }
+            .ComboUp { level } => combo_fx(mut f, level)
+            .GeneralHurt { x, y, .. } => general_fx(mut f, x, y)
+            _ => ()
+        }
+    }
+}
+
+/// Pans every active effect with the stage camera.
+pub fn Fx.scroll(mut f: Fx, dx: f32) {
+    for p in mut f.parts {
+        if p.life > 0.0 { p.x += dx }
+    }
+}
+
+pub fn Fx.step(mut f: Fx, dt: f32) {
+    let d: f32 = std.f32.max(dt, 0.0)
+    for p in mut f.parts {
+        if p.life > 0.0 {
+            p.life = std.f32.max(0.0, p.life - d)
+            p.x += p.vx * d
+            p.y += p.vy * d
+            p.rot += p.spin * d
+            p.vy += gravity(p.kind) * d
+            if p.kind == .Feather { p.vx *= std.f32.max(0.0, 1.0 - d * 1.4) }
+        }
+    }
+    f.shake_amount = std.f32.max(0.0, f.shake_amount - d * 2.8)
+    f.recoil_amount = std.f32.max(0.0, f.recoil_amount - d * 5.5)
+}
+
+priv fn gravity(kind: PKind) -> f32 {
+    match kind {
+        .Feather => 42.0
+        .Crumb => 190.0
+        .Cap => 260.0
+        .Spark => 90.0
+        .Puff => -8.0
+        _ => 0.0
+    }
+}
+
+pub fn Fx.shake(f: Fx) -> f32 { std.f32.clamp(f.shake_amount, 0.0, 1.0) }
+
+pub fn Fx.recoil(f: Fx) -> f32 { std.f32.clamp(f.recoil_amount, 0.0, 1.0) }
+
+priv fn free_slot(mut f: Fx) -> u64 {
+    let n: u64 = f.parts.len()
+    for k in 0..n {
+        let i: u64 = (f.next + k) % n
+        if f.parts[i].life <= 0.0 {
+            f.next = (i + 1) % n
+            return i
+        }
+    }
+    let i: u64 = f.next
+    f.next = (f.next + 1) % n
+    i
+}
+
+priv fn emit(mut f: Fx, kind: PKind, x: f32, y: f32, vx: f32, vy: f32, life: f32, size: f32, color: u32) -> u64 {
+    let i: u64 = free_slot(mut f)
+    let rot: f32 = f.rng.range_f32(-std.f32.PI, std.f32.PI)
+    let spin: f32 = f.rng.range_f32(-6.0, 6.0)
+    f.parts[i] = Particle { kind, life, max: life, x, y, vx, vy, rot, spin, size, color, text: "" }
+    i
+}
+
+priv fn emit_label(mut f: Fx, move text: str, x: f32, y: f32, size: f32, color: u32) {
+    let i: u64 = emit(mut f, .Label, x, y, 0.0, -44.0, 1.15, size, color)
+    f.parts[i].text = text
+    f.parts[i].rot = 0.0
+    f.parts[i].spin = 0.0
+}

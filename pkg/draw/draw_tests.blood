@@ -1,0 +1,95 @@
+namespace draw
+
+test "rgb packs an opaque colour" {
+    assert rgb(0x112233) == 0x112233ff
+}
+
+test "with_alpha replaces only the last byte and clamps" {
+    assert with_alpha(0x112233ff, 0.0) == 0x11223300
+    assert with_alpha(0x11223300, 1.0) == 0x112233ff
+    assert with_alpha(0x11223300, 9.0) == 0x112233ff
+}
+
+test "mix returns its ends and the middle" {
+    let a: u32 = rgb(0x000000)
+    let b: u32 = rgb(0xffffff)
+    assert mix(a, b, 0.0) == a
+    assert mix(a, b, 1.0) == b
+    assert mix(a, b, 0.5) == rgb(0x808080)
+}
+
+test "clear empties the list" {
+    let l: List = List.new()
+    l.disc(1.0, 2.0, 3.0, rgb(0xffffff))
+    assert l.len() > 0
+    l.clear()
+    assert l.len() == 0
+}
+
+test "every command has the documented word count" {
+    let l: List = List.new()
+    assert List.len(l) == 0
+    let l1: List = List.new()
+    l1.save()
+    l1.translate(1.0, 2.0)
+    l1.rotate(1.0)
+    l1.scale(1.0, 1.0)
+    l1.alpha(0.5)
+    l1.blend(.Multiply)
+    l1.restore()
+    assert l1.len() == 1 + 3 + 2 + 3 + 2 + 2 + 1
+    let l2: List = List.new()
+    l2.begin()
+    l2.move_to(0.0, 0.0)
+    l2.line_to(1.0, 1.0)
+    l2.quad_to(1.0, 1.0, 2.0, 2.0)
+    l2.cubic_to(1.0, 1.0, 2.0, 2.0, 3.0, 3.0)
+    l2.close()
+    l2.arc(0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0)
+    l2.rect(0.0, 0.0, 1.0, 1.0)
+    l2.round_rect(0.0, 0.0, 1.0, 1.0, 0.2)
+    l2.clip()
+    assert l2.len() == 1 + 3 + 3 + 5 + 7 + 1 + 8 + 5 + 6 + 1
+    let l3: List = List.new()
+    l3.fill(rgb(0))
+    l3.stroke(rgb(0), 2.0)
+    l3.layer_begin(1, 10.0, 10.0)
+    l3.layer_end()
+    l3.layer_draw(1, 0.0, 0.0)
+    assert l3.len() == 2 + 3 + 4 + 1 + 4
+}
+
+test "gradients write their stop count and stops" {
+    let l: List = List.new()
+    let stops: [Stop; 2] = [Stop { at: 0.0, color: rgb(1) }, Stop { at: 1.0, color: rgb(2) }]
+    l.fill_linear(0.0, 0.0, 1.0, 1.0, stops)
+    assert l.len() == 10
+    assert l.words[5] == 2
+    assert l.words[7] == rgb(1)
+    l.clear()
+    l.fill_radial(0.0, 0.0, 0.0, 1.0, stops)
+    assert l.len() == 10
+    assert l.words[0] == OP_FILL_RADIAL
+}
+
+test "polygon moves once, then draws lines and closes" {
+    let l: List = List.new()
+    l.shape([0.0, 0.0, 1.0, 0.0, 1.0, 1.0], rgb(0xff0000))
+    assert l.words[0] == OP_BEGIN
+    assert l.words[1] == OP_MOVE
+    assert l.words[4] == OP_LINE
+    assert l.words[7] == OP_LINE
+    assert l.words[10] == OP_CLOSE
+    assert l.words[11] == OP_FILL
+}
+
+test "shorthands start their own path" {
+    let l: List = List.new()
+    l.ring(0.0, 0.0, 4.0, rgb(0), 1.0)
+    l.bar(0.0, 0.0, 4.0, 4.0, rgb(0))
+    l.panel(0.0, 0.0, 4.0, 4.0, 1.0, rgb(0))
+    l.segment(0.0, 0.0, 4.0, 4.0, rgb(0), 1.0)
+    let begins: u64 = 0
+    for w in l.words { if w == OP_BEGIN { begins += 1 } }
+    assert begins >= 4
+}

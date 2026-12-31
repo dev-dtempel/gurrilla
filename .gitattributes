@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.blood text eol=lf
+*.mp3 binary
+*.ogg binary
+*.wav binary
+*.png binary
+*.jpg binary
+dist/index.html linguist-generated -diff

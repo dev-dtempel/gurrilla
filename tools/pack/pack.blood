@@ -1,0 +1,157 @@
+namespace pack
+
+// Packs the web host, the wasm module and the sounds into one self-contained
+// dist/index.html that also works from a file:// address by double click.
+
+const MODULES: [str; 7] = [
+    "web/player.js",
+    "web/data.js",
+    "web/stage.js",
+    "web/store.js",
+    "web/sound.js",
+    "web/input.js",
+    "web/main.js",
+]
+
+const STYLE_LINK: str = "<link rel=\"stylesheet\" href=\"./style.css\">"
+const ICON_LINK: str = "<link rel=\"icon\" href=\"../assets/icon.svg\" type=\"image/svg+xml\">"
+const MAIN_SCRIPT: str = "<script type=\"module\" src=\"./main.js\"></script>"
+
+/// A line of a module that `join_modules` cannot turn into plain script.
+@derive(Show)
+pub struct Unjoinable { pub line: str }
+
+/// Joins ES modules into one script: drops single-line imports and the export keyword. Any other
+/// form of import and export fails, because the page would stay blank.
+pub fn join_modules(sources: [str]) -> str fails { Unjoinable } {
+    let out: str = ""
+    for src in sources {
+        for line in src.lines() {
+            let t = line.trim()
+            if is_unjoinable(t) { fail Unjoinable { line: t.clone() } }
+            if !t.starts_with("import ") {
+                if t.starts_with("export ") {
+                    out.push(t[7..])
+                } else {
+                    out.push(line)
+                }
+                out.push("\n")
+            }
+        }
+    }
+    out
+}
+
+/// Imports over several lines and exports that are not in front of a declaration.
+priv fn is_unjoinable(line: str) -> bool {
+    if line.starts_with("import ") { return !line.ends_with(";") }
+    line.starts_with("export {") || line.starts_with("export *") || line.starts_with("export default")
+}
+
+/// Makes inline JavaScript safe inside a script element. Browsers accept its closing tag in any
+/// letter case, so every "</" is split; in strings and patterns "<\/" means the same.
+pub fn escape_script(js: str) -> str {
+    js.replace("</", "<\\/").replace("<!--", "<\\!--")
+}
+
+/// Fails when a style sheet could end its style element early. CSS itself never needs "</".
+pub fn check_style(css: str) fails { std.Malformed } {
+    if css.contains("</") { fail std.Malformed { at: css.find("</") ?? 0 } }
+}
+
+/// Texts for readers of the page's source as one HTML comment. Two dashes could end it early.
+pub fn comment(texts: [str]) -> str {
+    let body: str = ""
+    for text in texts { body.push(text) }
+    while body.contains("--") { body = body.replace("--", "- -") }
+    "<!--\n$body-->"
+}
+
+/// Replaces one marker; fails when the marker is absent.
+pub fn replace_marker(html: str, marker: str, replacement: str) -> str fails { NotFound } {
+    if !html.contains(marker) { fail NotFound {} }
+    html.replace(marker, replacement)
+}
+
+/// SHA-256 of the exact inline text, base64 for a Content-Security-Policy.
+pub fn csp_hash(text: str) -> str {
+    std.enc.base64_str(std.crypto.sha256(text), .Standard)
+}
+
+/// One packed asset as a base64 script element.
+pub fn data_element(id: str, bytes: [u8]) -> str {
+    "<script type=\"application/octet-stream\" id=\"$id\">${std.enc.base64_str(bytes, .Standard)}</script>"
+}
+
+/// The Content-Security-Policy meta tag for the exact inline texts.
+pub fn csp_meta(script: str, css: str) -> str {
+    let policy = "default-src 'none'; script-src 'sha256-${csp_hash(script)}' 'wasm-unsafe-eval'; style-src 'sha256-${csp_hash(css)}'; img-src data:; base-uri 'none'; form-action 'none'"
+    "<meta http-equiv=\"Content-Security-Policy\" content=\"$policy\">"
+}
+
+/// The page icon as a link that carries its own SVG picture.
+pub fn icon_link(svg: [u8]) -> str {
+    "<link rel=\"icon\" type=\"image/svg+xml\" href=\"data:image/svg+xml;base64,${std.enc.base64_str(svg, .Standard)}\">"
+}
+
+/// Everything the page is made of.
+pub struct Parts {
+    pub page: str
+    pub icon: Vec<u8>
+    pub css: str
+    pub script: str
+    pub wasm: Vec<u8>
+    pub sounds: Vec<Vec<u8>>
+    /// The project's licence and the notices of others; copies of the page must carry them.
+    pub licences: Vec<str>
+}
+
+/// Inlines icon, style, modules, wasm, sounds and licence texts into the page.
+pub fn build_html(p: Parts) -> str fails { NotFound } {
+    let js = escape_script(p.script)
+    let data = data_element("gurr-wasm", p.wasm)
+    for i in 0..p.sounds.len() {
+        data.push(data_element("gurr-sfx-$i", p.sounds[i]))
+    }
+    let out = replace_marker(p.page, "<!-- pack:csp -->", csp_meta(js, p.css))?
+    out = replace_marker(out, ICON_LINK, icon_link(p.icon))?
+    out = replace_marker(out, STYLE_LINK, "<style>${p.css}</style>")?
+    out = replace_marker(out, "<!-- pack:licences -->", comment(p.licences.view_of()))?
+    out = replace_marker(out, "<!-- pack:data -->", data)?
+    replace_marker(out, MAIN_SCRIPT, "<script type=\"module\">$js</script>")?
+}
+
+/// Reads the host files and writes dist/index.html.
+pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, NotFound, Unjoinable } {
+    let css = std.sys.Fs.read_text("web/style.css")?
+    check_style(css)?
+    let sources: Vec<str> = []
+    for path in MODULES { sources.push(std.sys.Fs.read_text(path)?) }
+    let script = join_modules(sources.view_of())?
+    let sounds: Vec<Vec<u8>> = []
+    for name in std.sys.Fs.read_text("sfx/sounds.txt")?.lines() {
+        let file = name.trim()
+        if !file.is_empty() {
+            let path = std.path.join("sfx", file)
+            if std.sys.Fs.exists(path)? {
+                sounds.push(std.sys.Fs.read(path)?)
+            } else {
+                std.sys.Stdio.eprintln("pack: missing sound $path, packed empty")
+                sounds.push([])
+            }
+        }
+    }
+    let html = build_html(Parts {
+        page: std.sys.Fs.read_text("web/index.html")?
+        icon: std.sys.Fs.read("assets/icon.svg")?
+        css: css
+        script: script
+        wasm: std.sys.Fs.read("dist/gurrilla.wasm")?
+        sounds: sounds
+        licences: [std.sys.Fs.read_text("LICENSE")?, "\n", std.sys.Fs.read_text("THIRD-PARTY.md")?]
+    })?
+    let size = html.len()
+    std.sys.Fs.make_dir_all("dist")?
+    std.sys.Fs.write("dist/index.html", std.bytes.of_str(html))?
+    std.sys.Stdio.eprintln("pack: dist/index.html written ($size bytes)")
+}

@@ -1,0 +1,171 @@
+namespace scene
+
+// The far plane (2440 x 720): sunlit hills, the old town wall with walkable gallery, distant
+// half-timbered gables and thin spires, and the church tower with its clock at (1150, 196).
+
+priv fn paint_far(mut l: draw.List, t: Theme) {
+    far_west_hills_and_wall(mut l, t)
+    far_old_town_west(mut l, t)
+    far_church_and_choir(mut l, t)
+    far_east_wall_and_hills(mut l, t)
+}
+
+priv fn hill_patch(mut l: draw.List, t: Theme, x0: f32, y0: f32, cx: f32, cy: f32, x1: f32, y1: f32) {
+    l.begin()
+    l.move_to(x0, 720.0)
+    l.line_to(x0, y0)
+    l.quad_to(cx, cy, x1, y1)
+    l.line_to(x1, 720.0)
+    l.close()
+    l.fill_linear(x0, cy, x1, 520.0, [
+        draw.Stop { at: 0.0, color: t.hill_back }
+        draw.Stop { at: 0.65, color: t.hill_front }
+        draw.Stop { at: 1.0, color: t.hill_lit }
+    ])
+    // Soft vineyard terrace stripes catching the golden light.
+    let stripe: u32 = draw.with_alpha(t.hill_lit, 0.34)
+    l.segment(x0 + 14.0, y0 + 26.0, x1 - 14.0, y1 + 18.0, stripe, 5.0)
+    l.segment(x0 + 22.0, y0 + 44.0, x1 - 10.0, y1 + 36.0, stripe, 4.5)
+}
+
+priv fn town_wall(mut l: draw.List, t: Theme, x0: f32, x1: f32, top: f32) {
+    wall_down(mut l, t, x0, top + 10.0, x1 - x0, 0.0, t.stone)
+    // Walkable parapet cap exact at `top`.
+    l.bar(x0, top, x1 - x0, 11.0, t.roof)
+    l.bar(x0, top, x1 - x0, 2.8, draw.with_alpha(draw.mix(t.roof, t.sun_tint, 0.35), 0.7))
+    // Covered wooden Wehrgang gallery and stone buttress arches below.
+    let gallery: u32 = draw.mix(t.timber, t.stone_dark, 0.35)
+    l.bar(x0, top + 11.0, x1 - x0, 18.0, gallery)
+    let arch_c: u32 = draw.mix(t.stone_dark, t.shadow, 0.32)
+    let ax: f32 = x0 + 16.0
+    while ax + 24.0 < x1 {
+        l.panel(ax, top + 14.0, 14.0, 12.0, 5.0, arch_c)
+        l.bar(ax + 18.0, top + 30.0, 7.0, 180.0, draw.with_alpha(t.stone_dark, 0.32))
+        ax += 34.0
+    }
+    eave_shadow(mut l, t, x0, top + 29.0, x1 - x0, 12.0)
+}
+
+priv fn thin_spire(mut l: draw.List, t: Theme, cx: f32, tip_y: f32, base_y: f32, half_w: f32) {
+    let (sh, lit) = lit_pair(t, t.slate)
+    l.shape([cx - half_w, base_y, cx, tip_y, cx + 1.0, base_y], sh)
+    l.shape([cx, tip_y, cx + half_w, base_y, cx, base_y], lit)
+    l.disc(cx, tip_y + 4.0, 2.3, t.gold)
+}
+
+priv fn far_west_hills_and_wall(mut l: draw.List, t: Theme) {
+    // Rolling vineyard hill on the left edge (0..118), strictly below y = 300 and dipping before Perch F1.
+    hill_patch(mut l, t, -4.0, 318.0, 56.0, 296.0, 118.0, 342.0)
+    // Perch F1 (x = 150, top = 330): West watchtower, clear above 330 across [116, 184].
+    wall_down(mut l, t, 114.0, 344.0, 72.0, -3.0, t.cream)
+    timber_band(mut l, t, 116.0, 346.0, 68.0, 36.0, 3, 3.0)
+    flat_roof(mut l, t, 116.0, 184.0, 330.0, 16.0, 3.0, t.roof_dark)
+    window_box(mut l, t, 134.0, 355.0, 11.0, 15.0, false, false)
+    window_box(mut l, t, 156.0, 355.0, 11.0, 15.0, false, false)
+    // Step down shoulder (182..220) staying below 344 and 352.
+    wall_down(mut l, t, 182.0, 356.0, 40.0, 0.0, t.ochre)
+    flat_roof(mut l, t, 184.0, 218.0, 353.0, 12.0, 1.0, t.roof)
+    // Ridge F_R1 (220..620, top = 352): Long western town wall.
+    town_wall(mut l, t, 218.0, 622.0, 352.0)
+}
+
+priv fn far_old_town_west(mut l: draw.List, t: Theme) {
+    // Narrow spire house strictly between Ridge F_R1 (<=620) and Perch F2 (>=675).
+    wall_down(mut l, t, 624.0, 332.0, 44.0, 2.0, t.rose)
+    gable_roof(mut l, t, 629.0, 33.0, 646.0, 306.0, 334.0, t.roof)
+    thin_spire(mut l, t, 646.0, 248.0, 312.0, 8.0)
+    // Perch F2 (x = 700, top = 318): Middle wall tower, clear across [670, 730].
+    wall_down(mut l, t, 668.0, 334.0, 64.0, -2.0, t.ochre)
+    timber_band(mut l, t, 670.0, 336.0, 60.0, 38.0, 3, 3.0)
+    flat_roof(mut l, t, 670.0, 730.0, 318.0, 18.0, 2.0, t.slate)
+    window_box(mut l, t, 692.0, 346.0, 14.0, 18.0, true, false)
+    // Cluster of distant gables and orchard hill (732..928), dipping before Perch F3 (930..990).
+    hill_patch(mut l, t, 732.0, 336.0, 830.0, 302.0, 928.0, 346.0)
+    wall_down(mut l, t, 736.0, 334.0, 92.0, 2.0, t.cream)
+    gable_roof(mut l, t, 740.0, 82.0, 782.0, 305.0, 336.0, t.roof)
+    thin_spire(mut l, t, 832.0, 232.0, 326.0, 9.5)
+    wall_down(mut l, t, 828.0, 338.0, 98.0, -2.0, t.sage)
+    gable_roof(mut l, t, 834.0, 84.0, 878.0, 312.0, 340.0, t.roof_dark)
+    // Perch F3 (x = 960, top = 338): Merchant dormer terrace, clear across [930, 990].
+    wall_down(mut l, t, 928.0, 352.0, 64.0, 1.5, t.rose)
+    flat_roof(mut l, t, 930.0, 990.0, 338.0, 16.0, 2.0, t.roof)
+    window_box(mut l, t, 952.0, 362.0, 15.0, 18.0, false, true)
+    // Sacristy & square house leading to the church tower (994..1098).
+    wall_down(mut l, t, 992.0, 336.0, 106.0, -2.0, t.ochre)
+    gable_roof(mut l, t, 998.0, 56.0, 1026.0, 306.0, 338.0, t.roof_dark)
+    flat_roof(mut l, t, 1054.0, 1096.0, 318.0, 20.0, 2.0, t.slate)
+}
+
+priv fn far_church_and_choir(mut l: draw.List, t: Theme) {
+    // Church tower shaft centered at x = 1150, clock centre at (1150, 196), spire tip at y = 38 (< 60).
+    wall_down(mut l, t, 1096.0, 148.0, 108.0, 4.0, t.cream)
+    // Warm stone quoins and belfry molding.
+    l.bar(1094.0, 148.0, 112.0, 7.0, t.stone_dark)
+    l.bar(1095.0, 236.0, 110.0, 5.0, t.stone_dark)
+    // Arched belfry louver windows below the clock.
+    let louver: u32 = draw.mix(t.timber, t.shadow, 0.42)
+    l.panel(1122.0, 250.0, 20.0, 34.0, 9.0, louver)
+    l.panel(1158.0, 250.0, 20.0, 34.0, 9.0, louver)
+    // Pointed storybook slate-and-copper church spire ending at y = 38.
+    let (ssh, slit) = lit_pair(t, t.slate)
+    let copper: u32 = draw.mix(slit, t.sun_tint, if t.night { 0.08 } else { 0.35 })
+    l.shape([1088.0, 152.0, 1150.0, 42.0, 1154.0, 152.0], ssh)
+    l.shape([1150.0, 42.0, 1212.0, 152.0, 1148.0, 152.0], copper)
+    l.segment(1150.0, 44.0, 1150.0, 34.0, t.gold, 2.6)
+    l.disc(1150.0, 42.0, 4.2, t.gold)
+    eave_shadow(mut l, t, 1094.0, 152.0, 112.0, 12.0)
+    church_clock_face(mut l, t, 1150.0, 196.0)
+    // Church nave (1202..1298, roof >= 304) and Perch F4 choir parapet (1330, top = 325).
+    wall_down(mut l, t, 1202.0, 326.0, 98.0, 0.0, t.cream)
+    flat_roof(mut l, t, 1204.0, 1296.0, 304.0, 24.0, 2.0, t.roof)
+    l.panel(1224.0, 342.0, 16.0, 36.0, 8.0, t.glass)
+    l.panel(1258.0, 342.0, 16.0, 36.0, 8.0, t.glass)
+    // Perch F4 (x = 1330, top = 325): clear across [1298, 1362].
+    wall_down(mut l, t, 1298.0, 340.0, 64.0, 2.0, t.stone)
+    flat_roof(mut l, t, 1298.0, 1362.0, 325.0, 16.0, 2.0, t.slate)
+    // Connector down to eastern wall (1362..1420), staying >= 344.
+    wall_down(mut l, t, 1360.0, 346.0, 60.0, 0.0, t.ochre)
+}
+
+priv fn church_clock_face(mut l: draw.List, t: Theme, cx: f32, cy: f32) {
+    l.disc(cx, cy + 2.0, 31.0, t.shade_tint)
+    l.disc(cx, cy, 30.0, draw.mix(t.gold, t.stone_dark, 0.35))
+    l.disc(cx, cy, 26.0, draw.mix(t.slate, t.shadow, 0.48))
+    l.ring(cx, cy, 21.5, draw.with_alpha(t.gold, 0.82), 1.8)
+    let k: u32 = 0
+    while k < 12 {
+        let ang: f32 = k.to_f32() * (std.f32.TAU / 12.0)
+        let r: f32 = if k % 3 == 0 { 1.9 } else { 1.1 }
+        l.disc(cx + ang.cos() * 18.5, cy + ang.sin() * 18.5, r, t.gold)
+        k += 1
+    }
+}
+
+priv fn far_east_wall_and_hills(mut l: draw.List, t: Theme) {
+    // Ridge F_R2 (1420..1900, top = 342): Eastern town wall.
+    town_wall(mut l, t, 1418.0, 1902.0, 342.0)
+    // Soft ivy tufts clinging to the lower eastern wall masonry.
+    let ivy: u32 = draw.with_alpha(t.leaf, 0.55)
+    l.disc(1552.0, 392.0, 14.0, ivy)
+    l.disc(1568.0, 388.0, 12.0, ivy)
+    l.disc(1754.0, 388.0, 15.0, ivy)
+    l.disc(1772.0, 394.0, 12.0, ivy)
+    // Turret house (1904..1968), strictly clear of Ridge F_R2 (<=1900) and Perch F5 (>=1975).
+    wall_down(mut l, t, 1903.0, 336.0, 64.0, 2.0, t.rose)
+    gable_roof(mut l, t, 1910.0, 48.0, 1936.0, 308.0, 338.0, t.roof)
+    thin_spire(mut l, t, 1936.0, 246.0, 312.0, 8.0)
+    // Perch F5 (x = 2000, top = 330): Eastern watchtower, clear across [1970, 2030].
+    wall_down(mut l, t, 1968.0, 345.0, 64.0, -2.0, t.cream)
+    timber_band(mut l, t, 1970.0, 347.0, 60.0, 34.0, 3, 2.8)
+    flat_roof(mut l, t, 1970.0, 2030.0, 330.0, 16.0, 2.0, t.roof_dark)
+    // Rolling golden vineyard hills & cottages (2032..2248), dipping before Perch F6.
+    hill_patch(mut l, t, 2032.0, 344.0, 2138.0, 294.0, 2248.0, 352.0)
+    wall_down(mut l, t, 2085.0, 350.0, 74.0, 2.0, t.ochre)
+    gable_roof(mut l, t, 2088.0, 68.0, 2122.0, 324.0, 352.0, t.roof)
+    // Perch F6 (x = 2280, top = 345): Outskirts toll-house, clear across [2250, 2310].
+    wall_down(mut l, t, 2248.0, 360.0, 64.0, -1.5, t.sage)
+    flat_roof(mut l, t, 2250.0, 2310.0, 345.0, 16.0, 2.0, t.roof)
+    window_box(mut l, t, 2272.0, 370.0, 15.0, 17.0, true, false)
+    // Sun-drenched eastern horizon hill (2312..2444).
+    hill_patch(mut l, t, 2312.0, 352.0, 2395.0, 298.0, 2444.0, 314.0)
+}

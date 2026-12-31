@@ -1,0 +1,303 @@
+namespace gurrilla
+
+priv fn wait(mut a: App, seconds: f32) {
+    let left: f32 = seconds
+    while left > 0.0 {
+        a.advance(0.05)
+        left -= 0.05
+    }
+}
+
+/// Aims at the middle of a sign and presses it.
+priv fn hit(mut a: App, act: Act) {
+    for s in a.signs() {
+        if s.act == act { a.point(s.x, s.y, false) }
+    }
+    a.press(0)
+}
+
+priv fn in_round() -> App {
+    let a: App = App.new(5)
+    a.start_round()
+    wait(mut a, 0.1)
+    a.cues.words.clear()
+    a
+}
+
+/// How often a sound was asked for since the cues were last fetched.
+priv fn heard(a: App, sound: u32) -> u64 {
+    let n: u64 = 0
+    for i in 0..a.cues.words.len() / 4 {
+        if a.cues.words[i * 4] == sound { n += 1 }
+    }
+    n
+}
+
+test "hitting the start sign opens a round after it has swung" {
+    let a: App = App.new(1)
+    wait(mut a, 0.5)
+    hit(mut a, .Start)
+    assert a.screen == .Title && heard(a, SHOT) == 1
+    wait(mut a, 0.4)
+    assert a.screen == .Round
+    assert a.world.rolls == rules.BAG && a.world.score == 0
+}
+
+test "every seed can start one round after another" {
+    for seed in [0u64, 7, std.u64.MAX] {
+        let a: App = App.new(seed)
+        for _ in 0..3 {
+            a.start_round()
+            wait(mut a, 0.2)
+        }
+        assert a.screen == .Round
+    }
+}
+
+test "every screen paints, on narrow and wide stages, with mouse and finger" {
+    for view_w in [960.0f32, 1280.0, 1680.0] {
+        for touch in [false, true] {
+            for screen in [Screen.Title, .Round, .Pause, .Name, .Result] {
+                let a: App = in_round()
+                a.resize(view_w)
+                a.point(300.0, 300.0, touch)
+                a.world.score = 1234
+                a.go(screen)
+                wait(mut a, 0.2)
+                a.paint()
+                assert a.frame.len() > 1000
+                for s in a.signs() {
+                    assert s.x - s.w * 0.5 >= 0.0 && s.x + s.w * 0.5 <= view_w
+                    assert s.y - s.h * 0.5 >= 0.0 && s.y + s.h * 0.5 <= rules.STAGE_H + 6.0
+                }
+            }
+        }
+    }
+}
+
+test "the layers are recorded once and are not empty" {
+    let a: App = App.new(1)
+    a.record_layers()
+    assert a.frame.len() > 10000
+}
+
+test "a click throws a roll, the right button loads" {
+    let a: App = in_round()
+    a.point(640.0, 20.0, false)
+    a.press(0)
+    wait(mut a, 0.05)
+    assert a.world.rolls == rules.BAG - 1 && a.world.shots == 1
+    assert heard(a, SHOT) == 1
+    a.press(2)
+    wait(mut a, 0.05)
+    assert a.world.reloading
+    wait(mut a, 1.0)
+    assert a.world.rolls == rules.BAG && heard(a, READY) == 1
+}
+
+test "the bag of rolls and the pause button work without costing a roll" {
+    let a: App = in_round()
+    a.world.rolls = 2
+    hit(mut a, .Reload)
+    wait(mut a, 0.05)
+    assert a.world.reloading && a.world.shots == 0
+    hit(mut a, .Pause)
+    assert a.screen == .Pause
+    let left: f32 = a.world.time_left
+    wait(mut a, 1.0)
+    assert a.world.time_left == left
+    a.key(KEY_PAUSE, true)
+    assert a.screen == .Round
+}
+
+test "losing the page pauses a round but nothing else" {
+    let a: App = in_round()
+    a.key(KEY_RIGHT, true)
+    a.blur()
+    assert a.screen == .Pause && !a.right
+    a.act(.Quit)
+    a.blur()
+    assert a.screen == .Title
+}
+
+test "keys scroll the town and a finger drags it" {
+    let a: App = in_round()
+    a.point(640.0, 300.0, true)
+    let start: f32 = a.world.cam
+    a.key(KEY_LEFT, true)
+    wait(mut a, 0.5)
+    assert a.world.cam < start - 100.0
+    a.key(KEY_LEFT, false)
+    wait(mut a, 1.0)
+    let rest: f32 = a.world.cam
+    a.drag_town(120.0)
+    wait(mut a, 0.05)
+    assert std.f32.abs(a.world.cam - rest - 120.0) < 1.0
+}
+
+test "a finger near the border does not scroll, a mouse does" {
+    for touch in [true, false] {
+        let a: App = in_round()
+        a.point(2.0, 300.0, touch)
+        let start: f32 = a.world.cam
+        wait(mut a, 0.5)
+        assert (a.world.cam < start) != touch
+    }
+}
+
+test "a finished round asks for a name, saves it and shows the result" {
+    let a: App = in_round()
+    a.world.score = 700
+    a.world.time_left = 0.01
+    wait(mut a, 0.1)
+    assert a.screen == .Round && heard(a, OVER) == 1
+    wait(mut a, ENDING_S + SETTLE_S + 0.1)
+    assert a.screen == .Name && a.wants_text()
+    for c in "tom".chars() { a.key(c, true) }
+    a.key(KEY_ERASE, true)
+    a.key('m', true)
+    a.key(KEY_ENTER, true)
+    assert a.screen == .Result && a.dirty && !a.wants_text()
+    assert a.save_text() == "gurrilla 1\nmuted 0\nname TOM\nscore 700 TOM\n"
+    wait(mut a, SETTLE_S + 0.1)
+    a.key(KEY_ENTER, true)
+    assert a.screen == .Round && a.world.score == 0
+}
+
+test "late throws and scroll keys do not touch the screen that opens after the round" {
+    let a: App = in_round()
+    a.world.score = 700
+    a.world.time_left = 0.01
+    wait(mut a, ENDING_S + 0.2)
+    assert a.screen == .Name && a.wants_text()
+    hit(mut a, .Done)
+    a.key('d', true)
+    a.key(KEY_PAUSE, true)
+    a.key(KEY_ENTER, true)
+    wait(mut a, 0.3)
+    assert a.screen == .Name && a.board.name.is_empty()
+    wait(mut a, SETTLE_S)
+    hit(mut a, .Done)
+    assert !a.wants_text()
+    wait(mut a, 0.3)
+    assert a.screen == .Result
+    a.key(KEY_ENTER, true)
+    a.key(KEY_PAUSE, true)
+    assert a.screen == .Result
+}
+
+test "a sign and a key together enter a score only once" {
+    let a: App = in_round()
+    a.world.score = 700
+    a.go(.Name)
+    wait(mut a, SETTLE_S + 0.1)
+    hit(mut a, .Done)
+    a.key(KEY_ENTER, true)
+    wait(mut a, STRIKE_S + 0.2)
+    assert a.screen == .Result && a.board.rows.len() == 1
+}
+
+test "a round that goes on forgets the sign that was hit during the pause" {
+    let a: App = in_round()
+    a.go(.Pause)
+    hit(mut a, .Quit)
+    a.key(KEY_PAUSE, true)
+    wait(mut a, STRIKE_S + 0.2)
+    assert a.screen == .Round
+}
+
+test "a sign hit during the pause leaves nothing hanging in the air" {
+    let a: App = in_round()
+    a.go(.Pause)
+    a.point(5.0, 5.0, false)
+    a.paint()
+    let before: u64 = a.frame.len()
+    for _ in 0..2 {
+        hit(mut a, .Mute)
+        wait(mut a, STRIKE_S + 0.2)
+    }
+    a.point(5.0, 5.0, false)
+    a.paint()
+    // The lights of the town twinkle on, which takes a few words more or less.
+    assert a.frame.len() < before + 100
+}
+
+test "a clock that makes no sense stands still" {
+    let a: App = in_round()
+    let left: f32 = a.world.time_left
+    let zero: f32 = 0.0
+    a.advance(zero / zero)
+    a.advance(-5.0)
+    assert a.world.time_left == left
+}
+
+test "a round too weak for the board goes straight to the result" {
+    let a: App = in_round()
+    a.world.time_left = 0.01
+    wait(mut a, ENDING_S + 0.3)
+    assert a.screen == .Result && a.board.rows.is_empty()
+}
+
+test "muting silences cues and music and is saved" {
+    let a: App = in_round()
+    assert a.music_level() > 0.0 && a.music_part() == 1
+    a.key(KEY_MUTE, true)
+    a.cues.words.clear()
+    a.press(0)
+    wait(mut a, 0.05)
+    assert a.cues.words.is_empty() && a.music_level() == 0.0
+    assert a.dirty && a.save_text().contains("muted 1")
+    let b: App = App.new(1)
+    b.load(std.bytes.of_str(a.save_text()))
+    assert b.board.muted && b.cues.muted && b.music_part() == 0
+}
+
+test "broken bytes in a save are ignored" {
+    let a: App = App.new(1)
+    a.load([255, 254, 0, 13])
+    assert a.board.rows.is_empty() && !a.board.muted
+}
+
+test "the last seconds tick" {
+    let a: App = in_round()
+    a.world.time_left = 4.02
+    wait(mut a, 3.0)
+    assert heard(a, TICK) >= 3
+}
+
+test "the town on the title never runs out of time or rolls" {
+    let a: App = App.new(9)
+    a.point(500.0, 90.0, false)
+    for _ in 0..40 {
+        a.press(0)
+        wait(mut a, 5.0)
+    }
+    assert a.screen == .Title && !a.world.over && a.world.rolls == rules.BAG
+}
+
+test "points on display count up to the real ones" {
+    let a: App = in_round()
+    a.world.score = 500
+    wait(mut a, 0.05)
+    assert a.shown > 0.0 && a.shown < 500.0
+    wait(mut a, 3.0)
+    assert a.shown == a.world.score.to_f32()
+}
+
+test "calm mode keeps the camera still" {
+    let a: App = in_round()
+    a.set_calm(true)
+    a.fx.absorb([.GeneralHurt { x: 600.0, y: 300.0, left: 3 }], 1280.0)
+    assert a.shaken_cam() == a.world.cam
+}
+
+test "times and points are written the German way" {
+    assert clock_text(83) == "1:23" && clock_text(9) == "0:09" && clock_text(60) == "1:00"
+    assert grouped(7) == "7" && grouped(1005) == "1.005" && grouped(12040) == "12.040" && grouped(1234567) == "1.234.567"
+}
+
+test "more points never mean a lower rank" {
+    assert rank_title(0) == "KRÜMELZÄHLER"
+    assert rank_title(399) != rank_title(400)
+    assert rank_title(50000) == "FRIEDENSSTIFTER"
+}

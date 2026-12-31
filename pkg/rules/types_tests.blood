@@ -1,0 +1,18 @@
+namespace rules
+
+test "planes are as wide as the widest stage needs" {
+    assert Plane.Far.width() == 2440.0
+    assert Plane.Mid.width() == 2820.0
+    assert Plane.Near.width() == WORLD_W
+}
+
+test "screen_x follows the parallax of its plane" {
+    assert screen_x(.Near, 500.0, 200.0) == 300.0
+    assert screen_x(.Far, 500.0, 200.0) == 400.0
+}
+
+test "every perch, ridge and prop lies on its plane" {
+    for p in PERCHES { assert p.x > 0.0 && p.x < p.plane.width() }
+    for r in RIDGES { assert r.x0 > 0.0 && r.x0 < r.x1 && r.x1 < r.plane.width() }
+    for p in PROPS { assert p.x > 0.0 && p.x < p.plane.width() && p.uses > 0 }
+}

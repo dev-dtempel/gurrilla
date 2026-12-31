@@ -1,0 +1,171 @@
+namespace scene
+
+// The near plane (3200 x 720): rich foreground roofs, flower-box terraces, the washing-line roof
+// terrace (1330..1680), and Bäckerei Krümel with its wooden hoist crane arm above (2215, 372).
+
+priv fn paint_near(mut l: draw.List, t: Theme) {
+    near_west_roofs(mut l, t)
+    near_turret_and_laundry(mut l, t)
+    near_bakery_and_crane(mut l, t)
+    near_east_roofs(mut l, t)
+}
+
+priv fn near_west_roofs(mut l: draw.List, t: Theme) {
+    // West corner chimney stack strictly left of x = 38 (outside Ridge N_R1 40..480).
+    chimney(mut l, t, 4.0, 454.0, 30.0, 120.0, 2.0)
+    wall_down(mut l, t, -4.0, 566.0, 46.0, 0.0, t.stone_dark)
+    // Ridge N_R1 (40..480, top = 560) & Perch N1 (270, top = 560): low flower-box terrace.
+    wall_down(mut l, t, 38.0, 586.0, 446.0, -3.0, t.cream)
+    timber_band(mut l, t, 42.0, 592.0, 438.0, 92.0, 5, 5.5)
+    flat_roof(mut l, t, 38.0, 482.0, 560.0, 28.0, 3.0, t.roof)
+    flower_box(mut l, t, 76.0, 586.0, 64.0)
+    flower_box(mut l, t, 238.0, 586.0, 68.0)
+    flower_box(mut l, t, 382.0, 586.0, 64.0)
+    window_box(mut l, t, 146.0, 614.0, 36.0, 46.0, true, false)
+    window_box(mut l, t, 318.0, 614.0, 36.0, 46.0, true, false)
+    // Perch N2 (x = 560, top = 476): Crooked gable house, clear across [491, 629] and > 480 at eaves.
+    wall_down(mut l, t, 482.0, 536.0, 176.0, 4.0, t.ochre)
+    timber_band(mut l, t, 486.0, 542.0, 166.0, 88.0, 3, 5.8)
+    eave_shadow(mut l, t, 484.0, 630.0, 172.0, 16.0)
+    flat_roof(mut l, t, 491.0, 629.0, 476.0, 62.0, 8.0, t.roof_dark)
+    flat_roof(mut l, t, 630.0, 658.0, 524.0, 22.0, 2.0, t.roof_dark)
+    window_box(mut l, t, 514.0, 560.0, 34.0, 44.0, false, true)
+    window_box(mut l, t, 582.0, 560.0, 34.0, 44.0, false, true)
+    // Ridge N_R2 (660..1040, top = 506): Deep terracotta fore-roof.
+    wall_down(mut l, t, 656.0, 592.0, 388.0, -3.0, t.rose)
+    timber_band(mut l, t, 662.0, 598.0, 376.0, 96.0, 5, 5.5)
+    flat_roof(mut l, t, 658.0, 1042.0, 506.0, 88.0, 6.0, t.roof)
+    dormer_tucked(mut l, t, 736.0, 528.0, 54.0, 52.0, t.cream, t.roof_dark)
+    dormer_tucked(mut l, t, 916.0, 528.0, 54.0, 52.0, t.cream, t.slate)
+    window_box(mut l, t, 704.0, 618.0, 36.0, 46.0, true, true)
+    window_box(mut l, t, 832.0, 618.0, 36.0, 46.0, true, false)
+    window_box(mut l, t, 962.0, 618.0, 36.0, 46.0, false, true)
+}
+
+priv fn near_turret_and_laundry(mut l: draw.List, t: Theme) {
+    // Low balustrade gap (1040..1094) framing the mid guildhall and far church.
+    courtyard_valley(mut l, t, 1040.0, 602.0, 56.0, false)
+    // Perch N3 (x = 1165, top = 462): Slate mansard turret house, clear across [1095, 1235].
+    // Chimney and antenna sit on the right shoulder (1246..1278), outside [1095, 1235] and < 1288.
+    chimney(mut l, t, 1246.0, 396.0, 28.0, 102.0, 2.0)
+    antenna(mut l, t, 1268.0, 362.0, 408.0)
+    wall_down(mut l, t, 1092.0, 534.0, 198.0, 3.5, t.sage)
+    timber_band(mut l, t, 1098.0, 540.0, 186.0, 88.0, 3, 5.6)
+    flat_roof(mut l, t, 1096.0, 1234.0, 462.0, 74.0, 10.0, t.slate)
+    flat_roof(mut l, t, 1234.0, 1286.0, 488.0, 52.0, 4.0, t.slate)
+    window_box(mut l, t, 1126.0, 558.0, 34.0, 44.0, true, true)
+    window_box(mut l, t, 1208.0, 558.0, 34.0, 44.0, true, true)
+    // Ridge N_R3 (1290..1700, top = 575) & Perch N4 (1500, top = 575): Washing-line roof terrace!
+    wall_down(mut l, t, 1288.0, 594.0, 416.0, -2.0, t.cream)
+    timber_band(mut l, t, 1294.0, 600.0, 404.0, 96.0, 5, 5.5)
+    l.bar(1288.0, 575.0, 414.0, 20.0, t.stone)
+    l.bar(1288.0, 575.0, 414.0, 4.5, draw.mix(t.roof_dark, t.sun_tint, 0.25))
+    eave_shadow(mut l, t, 1288.0, 595.0, 414.0, 14.0)
+    washing_posts(mut l, t, 1330.0, 1680.0, 575.0)
+    window_box(mut l, t, 1356.0, 622.0, 38.0, 48.0, true, true)
+    window_box(mut l, t, 1482.0, 622.0, 38.0, 48.0, false, true)
+    window_box(mut l, t, 1608.0, 622.0, 38.0, 48.0, true, false)
+}
+
+priv fn washing_posts(mut l: draw.List, t: Theme, x0: f32, x1: f32, floor_y: f32) {
+    let wood: u32 = draw.mix(t.timber, t.ochre, 0.26)
+    let wood_lit: u32 = draw.mix(wood, t.sun_tint, 0.28)
+    // Left T-post at x = 1330 (outside Perch N4 [1434, 1566]).
+    l.segment(x0, floor_y, x0 - 2.0, 406.0, wood, 7.0)
+    l.segment(x0 + 2.0, floor_y, x0, 406.0, wood_lit, 2.5)
+    l.segment(x0 - 14.0, 410.0, x0 + 12.0, 407.0, wood, 5.5)
+    l.segment(x0, floor_y - 2.0, x0 + 18.0, floor_y - 24.0, wood, 4.5)
+    // Right T-post at x = 1680 (outside Perch N4 [1434, 1566]).
+    l.segment(x1, floor_y, x1 + 2.0, 406.0, wood, 7.0)
+    l.segment(x1 + 2.0, floor_y, x1 + 4.0, 406.0, wood_lit, 2.5)
+    l.segment(x1 - 12.0, 407.0, x1 + 14.0, 410.0, wood_lit, 5.5)
+    l.segment(x1, floor_y - 2.0, x1 - 18.0, floor_y - 24.0, wood, 4.5)
+    // Washing line at about y = 415 between 1330 and 1680.
+    let rope: u32 = draw.mix(t.cream, t.timber, 0.42)
+    l.begin()
+    l.move_to(x0, 411.0)
+    l.quad_to((x0 + x1) * 0.5, 420.0, x1, 411.0)
+    l.stroke(rope, 2.2)
+}
+
+priv fn near_bakery_and_crane(mut l: draw.List, t: Theme) {
+    // Perch N5 (x = 1805, top = 486): Bakery west dormer wing, clear across [1736, 1874].
+    wall_down(mut l, t, 1700.0, 548.0, 210.0, 3.0, t.ochre)
+    timber_band(mut l, t, 1706.0, 554.0, 198.0, 92.0, 3, 5.8)
+    flat_roof(mut l, t, 1736.0, 1874.0, 486.0, 64.0, 22.0, t.roof_dark)
+    window_box(mut l, t, 1756.0, 574.0, 34.0, 46.0, true, true)
+    window_box(mut l, t, 1824.0, 574.0, 34.0, 46.0, false, true)
+    // Ridge N_R4 (1910..2330, top = 522): Main Bäckerei Krümel roof.
+    wall_down(mut l, t, 1906.0, 602.0, 430.0, -2.5, t.cream)
+    timber_band(mut l, t, 1912.0, 608.0, 418.0, 96.0, 5, 5.8)
+    flat_roof(mut l, t, 1908.0, 2332.0, 522.0, 82.0, 5.0, t.roof)
+    dormer_tucked(mut l, t, 2004.0, 540.0, 54.0, 52.0, t.ochre, t.roof_dark)
+    // Sack-loft hatch dormer below ridge under the bread basket.
+    dormer_tucked(mut l, t, 2188.0, 538.0, 56.0, 56.0, t.ochre, t.slate)
+    pretzel_sign(mut l, t, 2116.0, 626.0)
+    window_box(mut l, t, 1954.0, 626.0, 42.0, 50.0, true, true)
+    window_box(mut l, t, 2236.0, 626.0, 44.0, 50.0, true, true)
+    // Hoist crane tower in [2334, 2378] (strictly between Ridge <=2330 and Perch N6 >=2384!).
+    bakery_crane(mut l, t)
+    // Perch N6 (x = 2450, top = 470): Bakery high attic mansard, clear across [2380, 2520].
+    chimney(mut l, t, 2538.0, 386.0, 34.0, 114.0, 2.5)
+    wall_down(mut l, t, 2332.0, 534.0, 248.0, 4.0, t.ochre)
+    timber_band(mut l, t, 2340.0, 540.0, 232.0, 94.0, 4, 5.8)
+    flat_roof(mut l, t, 2380.0, 2520.0, 470.0, 68.0, 24.0, t.roof_dark)
+    flat_roof(mut l, t, 2518.0, 2578.0, 496.0, 48.0, 4.0, t.roof)
+    window_box(mut l, t, 2394.0, 562.0, 36.0, 46.0, true, true)
+    window_box(mut l, t, 2478.0, 562.0, 36.0, 46.0, true, true)
+}
+
+priv fn bakery_crane(mut l: draw.List, t: Theme) {
+    let beam: u32 = draw.mix(t.timber, t.ochre, 0.22)
+    let lit: u32 = draw.mix(beam, t.sun_tint, 0.30)
+    let iron: u32 = draw.mix(t.slate, t.shadow, 0.45)
+    // Vertical timber hoist post at x = 2356 (strictly inside 2334..2376).
+    l.bar(2348.0, 296.0, 16.0, 246.0, beam)
+    l.bar(2360.0, 296.0, 4.0, 246.0, lit)
+    // Tiny shingle cap on post top (x = 2336..2377, clear of Perch N6 >= 2384).
+    gable_roof(mut l, t, 2342.0, 28.0, 2356.0, 284.0, 298.0, t.roof_dark)
+    // Knee brace & horizontal crane arm cantilevered left to (2215, 305) right above Basket (2215, 372).
+    l.segment(2350.0, 368.0, 2266.0, 306.0, beam, 8.5)
+    l.polygon([2208.0, 300.0, 2362.0, 296.0, 2362.0, 309.0, 2208.0, 310.0])
+    l.fill_linear(2208.0, 296.0, 2208.0, 310.0, [
+        draw.Stop { at: 0.0, color: lit }
+        draw.Stop { at: 1.0, color: beam }
+    ])
+    // Iron pulley strap & wheel at (2215, 313).
+    l.bar(2211.0, 299.0, 8.0, 16.0, iron)
+    l.disc(2215.0, 314.0, 6.5, iron)
+    l.disc(2215.0, 314.0, 2.5, t.gold)
+}
+
+priv fn pretzel_sign(mut l: draw.List, t: Theme, x: f32, y: f32) {
+    let iron: u32 = draw.mix(t.slate, t.shadow, 0.45)
+    l.segment(x - 28.0, y - 10.0, x + 12.0, y - 10.0, iron, 3.0)
+    l.segment(x - 28.0, y + 6.0, x - 6.0, y - 10.0, iron, 2.2)
+    let crust: u32 = draw.mix(draw.palette.CRUST, t.gold, 0.45)
+    l.ring(x, y + 8.0, 12.0, crust, 4.2)
+    l.segment(x - 8.0, y + 4.0, x + 8.0, y + 14.0, crust, 3.4)
+    l.segment(x + 8.0, y + 4.0, x - 8.0, y + 14.0, crust, 3.4)
+}
+
+priv fn near_east_roofs(mut l: draw.List, t: Theme) {
+    // Scenic garden-trellis valley (2576..2776) revealing Mid M5 & Far hills.
+    courtyard_valley(mut l, t, 2576.0, 594.0, 202.0, true)
+    flower_box(mut l, t, 2612.0, 604.0, 62.0)
+    flower_box(mut l, t, 2696.0, 604.0, 62.0)
+    // Perch N7 (x = 2850, top = 555): Flower-box dormer terrace, clear across [2778, 2922].
+    wall_down(mut l, t, 2774.0, 582.0, 154.0, -2.0, t.rose)
+    timber_band(mut l, t, 2780.0, 588.0, 142.0, 92.0, 3, 5.4)
+    flat_roof(mut l, t, 2778.0, 2922.0, 555.0, 30.0, 3.0, t.roof)
+    flower_box(mut l, t, 2816.0, 582.0, 70.0)
+    window_box(mut l, t, 2832.0, 610.0, 38.0, 48.0, true, false)
+    // Sunlit eastern corner gable (2926..3206, roof >= 452) with chimney & antenna.
+    chimney(mut l, t, 3076.0, 398.0, 30.0, 96.0, 2.0)
+    antenna(mut l, t, 3132.0, 366.0, 464.0)
+    wall_down(mut l, t, 2926.0, 524.0, 280.0, 4.0, t.cream)
+    timber_band(mut l, t, 2932.0, 530.0, 266.0, 96.0, 4, 5.8)
+    gable_roof(mut l, t, 2930.0, 272.0, 3054.0, 452.0, 528.0, t.roof)
+    window_box(mut l, t, 2972.0, 554.0, 38.0, 48.0, true, true)
+    window_box(mut l, t, 3088.0, 554.0, 38.0, 48.0, false, true)
+}

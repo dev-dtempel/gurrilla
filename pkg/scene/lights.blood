@@ -1,0 +1,152 @@
+namespace scene
+
+// Records all static day, night and evening-light layers once, so each frame only composites them.
+
+/// Records cached layers 2..7 and night variants 12..14 into `l`.
+pub fn record_layers(mut l: draw.List) {
+    let far_w: f32 = rules.Plane.Far.width()
+    let mid_w: f32 = rules.Plane.Mid.width()
+    let near_w: f32 = rules.Plane.Near.width()
+    let h: f32 = rules.STAGE_H
+
+    l.layer_begin(LAYER_FAR, far_w, h)
+    paint_far(mut l, theme_for(.Far, false))
+    l.layer_end()
+
+    l.layer_begin(LAYER_MID, mid_w, h)
+    paint_mid(mut l, theme_for(.Mid, false))
+    l.layer_end()
+
+    l.layer_begin(LAYER_NEAR, near_w, h)
+    paint_near(mut l, theme_for(.Near, false))
+    l.layer_end()
+
+    l.layer_begin(LIGHTS_FAR, far_w, h)
+    paint_lights_far(mut l)
+    l.layer_end()
+
+    l.layer_begin(LIGHTS_MID, mid_w, h)
+    paint_lights_mid(mut l)
+    l.layer_end()
+
+    l.layer_begin(LIGHTS_NEAR, near_w, h)
+    paint_lights_near(mut l)
+    l.layer_end()
+
+    l.layer_begin(NIGHT_FAR, far_w, h)
+    paint_far(mut l, theme_for(.Far, true))
+    l.layer_end()
+
+    l.layer_begin(NIGHT_MID, mid_w, h)
+    paint_mid(mut l, theme_for(.Mid, true))
+    l.layer_end()
+
+    l.layer_begin(NIGHT_NEAR, near_w, h)
+    paint_near(mut l, theme_for(.Near, true))
+    l.layer_end()
+}
+
+priv fn glow_halo(mut l: draw.List, cx: f32, cy: f32, r: f32, color: u32, strength: f32) {
+    l.begin()
+    l.arc(cx, cy, r, r, 0.0, 0.0, std.f32.TAU)
+    l.fill_radial(cx, cy, 0.0, r, [
+        draw.Stop { at: 0.0, color: draw.with_alpha(color, strength) }
+        draw.Stop { at: 0.45, color: draw.with_alpha(color, strength * 0.42) }
+        draw.Stop { at: 1.0, color: draw.with_alpha(color, 0.0) }
+    ])
+}
+
+priv fn lit_window(mut l: draw.List, x: f32, y: f32, w: f32, h: f32, warm: u32, halo_r: f32) {
+    let cx: f32 = x + w * 0.5
+    let cy: f32 = y + h * 0.5
+    glow_halo(mut l, cx, cy, halo_r, warm, 0.44)
+    let core: u32 = draw.mix(warm, draw.palette.CREAM, 0.48)
+    l.begin()
+    l.round_rect(x, y, w, h, 1.5)
+    l.fill_linear(x, y, x, y + h, [
+        draw.Stop { at: 0.0, color: core }
+        draw.Stop { at: 1.0, color: warm }
+    ])
+}
+
+priv fn wall_lantern(mut l: draw.List, x: f32, y: f32, r: f32) {
+    glow_halo(mut l, x, y, r, draw.palette.CRUST, 0.55)
+    l.disc(x, y, r * 0.14, draw.palette.CREAM)
+}
+
+priv fn paint_lights_far(mut l: draw.List) {
+    let warm: u32 = draw.mix(draw.palette.BUTTER, draw.palette.CRUST, 0.35)
+    // Watchtower & merchant windows matching far.blood positions.
+    lit_window(mut l, 134.0, 355.0, 11.0, 15.0, warm, 22.0)
+    lit_window(mut l, 692.0, 346.0, 14.0, 18.0, warm, 26.0)
+    lit_window(mut l, 952.0, 362.0, 15.0, 18.0, draw.palette.BUTTER, 26.0)
+    lit_window(mut l, 2272.0, 370.0, 15.0, 17.0, warm, 24.0)
+    // Town wall gallery lanterns.
+    wall_lantern(mut l, 305.0, 374.0, 22.0)
+    wall_lantern(mut l, 475.0, 374.0, 22.0)
+    wall_lantern(mut l, 1545.0, 364.0, 22.0)
+    wall_lantern(mut l, 1750.0, 364.0, 22.0)
+    // Church clock face lantern illumination & stained-glass nave windows.
+    glow_halo(mut l, 1150.0, 196.0, 42.0, draw.palette.BUTTER, 0.42)
+    lit_window(mut l, 1224.0, 342.0, 16.0, 36.0, draw.palette.CRUST, 34.0)
+    lit_window(mut l, 1258.0, 342.0, 16.0, 36.0, draw.palette.BUTTER, 34.0)
+}
+
+priv fn paint_lights_mid(mut l: draw.List) {
+    let butter: u32 = draw.palette.BUTTER
+    let amber: u32 = draw.mix(draw.palette.CRUST, draw.palette.BUTTER, 0.5)
+    // West street & Krämerzeile windows (matching mid.blood).
+    lit_window(mut l, 36.0, 452.0, 22.0, 28.0, butter, 38.0)
+    lit_window(mut l, 186.0, 510.0, 24.0, 30.0, amber, 42.0)
+    lit_window(mut l, 219.0, 462.0, 20.0, 21.0, butter, 28.0)
+    lit_window(mut l, 388.0, 510.0, 24.0, 30.0, butter, 40.0)
+    lit_window(mut l, 476.0, 510.0, 24.0, 30.0, amber, 40.0)
+    // Patrician house & Guildhall windows.
+    lit_window(mut l, 654.0, 442.0, 20.0, 26.0, butter, 36.0)
+    lit_window(mut l, 672.0, 504.0, 24.0, 30.0, amber, 42.0)
+    lit_window(mut l, 808.0, 486.0, 24.0, 32.0, butter, 42.0)
+    lit_window(mut l, 952.0, 486.0, 24.0, 32.0, amber, 44.0)
+    lit_window(mut l, 1096.0, 486.0, 24.0, 32.0, butter, 42.0)
+    wall_lantern(mut l, 588.0, 506.0, 32.0)
+    // Tailor, Gasthaus tavern & East school lane windows.
+    lit_window(mut l, 1262.0, 468.0, 20.0, 26.0, butter, 36.0)
+    lit_window(mut l, 1436.0, 522.0, 26.0, 32.0, amber, 46.0)
+    lit_window(mut l, 1528.0, 522.0, 26.0, 32.0, butter, 46.0)
+    lit_window(mut l, 1732.0, 522.0, 26.0, 32.0, amber, 46.0)
+    wall_lantern(mut l, 1606.0, 536.0, 36.0)
+    lit_window(mut l, 1902.0, 452.0, 22.0, 28.0, butter, 38.0)
+    lit_window(mut l, 2126.0, 496.0, 24.0, 30.0, amber, 40.0)
+    lit_window(mut l, 2294.0, 496.0, 24.0, 30.0, butter, 42.0)
+    lit_window(mut l, 2462.0, 496.0, 24.0, 30.0, amber, 40.0)
+    lit_window(mut l, 2678.0, 466.0, 22.0, 28.0, butter, 38.0)
+    lit_window(mut l, 2768.0, 486.0, 24.0, 30.0, amber, 40.0)
+}
+
+priv fn paint_lights_near(mut l: draw.List) {
+    let butter: u32 = draw.palette.BUTTER
+    let oven: u32 = draw.mix(draw.palette.CRUST, draw.palette.BUTTER, 0.42)
+    // West terrace, crooked gable & red-tiled roof windows (matching near.blood).
+    lit_window(mut l, 146.0, 614.0, 36.0, 46.0, butter, 62.0)
+    lit_window(mut l, 318.0, 614.0, 36.0, 46.0, oven, 62.0)
+    lit_window(mut l, 514.0, 560.0, 34.0, 44.0, butter, 58.0)
+    lit_window(mut l, 704.0, 618.0, 36.0, 46.0, oven, 60.0)
+    lit_window(mut l, 749.0, 542.0, 28.0, 34.0, butter, 44.0)
+    lit_window(mut l, 962.0, 618.0, 36.0, 46.0, butter, 60.0)
+    // Slate turret & laundry terrace windows.
+    lit_window(mut l, 1126.0, 558.0, 34.0, 44.0, butter, 58.0)
+    lit_window(mut l, 1356.0, 622.0, 38.0, 48.0, oven, 64.0)
+    lit_window(mut l, 1608.0, 622.0, 38.0, 48.0, butter, 64.0)
+    wall_lantern(mut l, 1326.0, 608.0, 40.0)
+    // Bäckerei Krümel warm oven windows & pretzel sign lantern!
+    lit_window(mut l, 1756.0, 574.0, 34.0, 46.0, oven, 60.0)
+    lit_window(mut l, 1954.0, 626.0, 42.0, 50.0, oven, 76.0)
+    lit_window(mut l, 2202.0, 552.0, 29.0, 38.0, butter, 48.0)
+    lit_window(mut l, 2236.0, 626.0, 44.0, 50.0, oven, 78.0)
+    wall_lantern(mut l, 2116.0, 616.0, 52.0)
+    lit_window(mut l, 2394.0, 562.0, 36.0, 46.0, butter, 62.0)
+    lit_window(mut l, 2478.0, 562.0, 36.0, 46.0, oven, 62.0)
+    // East terrace & corner gable windows.
+    lit_window(mut l, 2832.0, 610.0, 38.0, 48.0, butter, 62.0)
+    lit_window(mut l, 2972.0, 554.0, 38.0, 48.0, oven, 64.0)
+    lit_window(mut l, 3088.0, 554.0, 38.0, 48.0, butter, 64.0)
+}

@@ -1,0 +1,276 @@
+namespace draw
+
+// A display list: Blood writes drawing commands as 32-bit words, the host replays them on a canvas.
+// Every command is one opcode word followed by a fixed number of arguments (f32 bits, colours or
+// counts). `docs/host-api.md` lists them for hosts.
+
+pub const OP_SAVE: u32 = 1
+pub const OP_RESTORE: u32 = 2
+pub const OP_TRANSLATE: u32 = 3
+pub const OP_ROTATE: u32 = 4
+pub const OP_SCALE: u32 = 5
+pub const OP_ALPHA: u32 = 6
+pub const OP_BEGIN: u32 = 7
+pub const OP_MOVE: u32 = 8
+pub const OP_LINE: u32 = 9
+pub const OP_QUAD: u32 = 10
+pub const OP_CUBIC: u32 = 11
+pub const OP_CLOSE: u32 = 12
+pub const OP_ELLIPSE: u32 = 13
+pub const OP_RECT: u32 = 14
+pub const OP_ROUND_RECT: u32 = 15
+pub const OP_FILL: u32 = 16
+pub const OP_FILL_LINEAR: u32 = 17
+pub const OP_FILL_RADIAL: u32 = 18
+pub const OP_STROKE: u32 = 19
+pub const OP_BLEND: u32 = 20
+pub const OP_LAYER_BEGIN: u32 = 21
+pub const OP_LAYER_END: u32 = 22
+pub const OP_LAYER_DRAW: u32 = 23
+pub const OP_CLIP: u32 = 24
+
+/// How new pixels combine with the ones below.
+@derive(Copy, Eq)
+pub enum Blend {
+    Normal
+    Multiply
+    Screen
+    Add
+    Overlay
+    SoftLight
+}
+
+/// One colour stop of a gradient; `at` runs from 0 to 1.
+@derive(Copy)
+pub struct Stop {
+    pub at: f32
+    pub color: u32
+}
+
+pub struct List {
+    pub words: Vec<u32>
+}
+
+pub fn List.new() -> List { List { words: [] } }
+
+pub fn List.len(l: List) -> u64 { l.words.len() }
+
+/// Empties the list but keeps its memory for the next frame.
+pub fn List.clear(mut l: List) { l.words.clear() }
+
+priv fn op(mut l: List, code: u32) { l.words.push(code) }
+
+priv fn num(mut l: List, x: f32) { l.words.push(x.to_bits()) }
+
+priv fn pair(mut l: List, x: f32, y: f32) {
+    l.words.push(x.to_bits())
+    l.words.push(y.to_bits())
+}
+
+// State ---------------------------------------------------------------------------------------
+
+/// Saves transform, opacity, blend mode and clip; pair with `restore`.
+pub fn List.save(mut l: List) { op(mut l, OP_SAVE) }
+
+pub fn List.restore(mut l: List) { op(mut l, OP_RESTORE) }
+
+pub fn List.translate(mut l: List, x: f32, y: f32) {
+    op(mut l, OP_TRANSLATE)
+    pair(mut l, x, y)
+}
+
+/// Rotates clockwise by `angle` radians (y points down).
+pub fn List.rotate(mut l: List, angle: f32) {
+    op(mut l, OP_ROTATE)
+    num(mut l, angle)
+}
+
+pub fn List.scale(mut l: List, sx: f32, sy: f32) {
+    op(mut l, OP_SCALE)
+    pair(mut l, sx, sy)
+}
+
+/// Opacity for everything until `restore`. It replaces the current value, it does not multiply.
+pub fn List.alpha(mut l: List, a: f32) {
+    op(mut l, OP_ALPHA)
+    num(mut l, std.f32.clamp(a, 0.0, 1.0))
+}
+
+pub fn List.blend(mut l: List, mode: Blend) {
+    op(mut l, OP_BLEND)
+    let code: u32 = match mode {
+        .Normal => 0
+        .Multiply => 1
+        .Screen => 2
+        .Add => 3
+        .Overlay => 4
+        .SoftLight => 5
+    }
+    op(mut l, code)
+}
+
+/// Clips to the current path until `restore`.
+pub fn List.clip(mut l: List) { op(mut l, OP_CLIP) }
+
+// Paths ---------------------------------------------------------------------------------------
+
+/// Starts a new path. Shapes added until the next `begin` belong to it.
+pub fn List.begin(mut l: List) { op(mut l, OP_BEGIN) }
+
+pub fn List.move_to(mut l: List, x: f32, y: f32) {
+    op(mut l, OP_MOVE)
+    pair(mut l, x, y)
+}
+
+pub fn List.line_to(mut l: List, x: f32, y: f32) {
+    op(mut l, OP_LINE)
+    pair(mut l, x, y)
+}
+
+pub fn List.quad_to(mut l: List, cx: f32, cy: f32, x: f32, y: f32) {
+    op(mut l, OP_QUAD)
+    pair(mut l, cx, cy)
+    pair(mut l, x, y)
+}
+
+pub fn List.cubic_to(mut l: List, ax: f32, ay: f32, bx: f32, by: f32, x: f32, y: f32) {
+    op(mut l, OP_CUBIC)
+    pair(mut l, ax, ay)
+    pair(mut l, bx, by)
+    pair(mut l, x, y)
+}
+
+pub fn List.close(mut l: List) { op(mut l, OP_CLOSE) }
+
+/// Adds an ellipse arc from angle `a0` to `a1` (radians, clockwise) to the current path.
+pub fn List.arc(mut l: List, x: f32, y: f32, rx: f32, ry: f32, rot: f32, a0: f32, a1: f32) {
+    op(mut l, OP_ELLIPSE)
+    pair(mut l, x, y)
+    pair(mut l, rx.abs(), ry.abs())
+    num(mut l, rot)
+    pair(mut l, a0, a1)
+}
+
+pub fn List.rect(mut l: List, x: f32, y: f32, w: f32, h: f32) {
+    op(mut l, OP_RECT)
+    pair(mut l, x, y)
+    pair(mut l, w, h)
+}
+
+pub fn List.round_rect(mut l: List, x: f32, y: f32, w: f32, h: f32, r: f32) {
+    op(mut l, OP_ROUND_RECT)
+    pair(mut l, x, y)
+    pair(mut l, w, h)
+    num(mut l, r)
+}
+
+// Paint ---------------------------------------------------------------------------------------
+
+/// Fills the current path; the path stays, so `stroke` can follow.
+pub fn List.fill(mut l: List, color: u32) {
+    op(mut l, OP_FILL)
+    op(mut l, color)
+}
+
+priv fn stops_out(mut l: List, stops: [Stop]) {
+    op(mut l, stops.len().to_u32())
+    for s in stops {
+        num(mut l, s.at)
+        op(mut l, s.color)
+    }
+}
+
+/// Fills the current path with a gradient running from (x0, y0) to (x1, y1).
+pub fn List.fill_linear(mut l: List, x0: f32, y0: f32, x1: f32, y1: f32, stops: [Stop]) {
+    op(mut l, OP_FILL_LINEAR)
+    pair(mut l, x0, y0)
+    pair(mut l, x1, y1)
+    stops_out(mut l, stops)
+}
+
+/// Fills the current path with a gradient running outwards from radius `r0` to `r1`.
+pub fn List.fill_radial(mut l: List, x: f32, y: f32, r0: f32, r1: f32, stops: [Stop]) {
+    op(mut l, OP_FILL_RADIAL)
+    pair(mut l, x, y)
+    pair(mut l, r0, r1)
+    stops_out(mut l, stops)
+}
+
+/// Strokes the current path with round caps and joins.
+pub fn List.stroke(mut l: List, color: u32, width: f32) {
+    op(mut l, OP_STROKE)
+    op(mut l, color)
+    num(mut l, width)
+}
+
+// Cached layers -------------------------------------------------------------------------------
+
+/// Everything until `layer_end` is painted once into the cached picture `id` (w x h stage units).
+pub fn List.layer_begin(mut l: List, id: u32, w: f32, h: f32) {
+    op(mut l, OP_LAYER_BEGIN)
+    op(mut l, id)
+    pair(mut l, w, h)
+}
+
+pub fn List.layer_end(mut l: List) { op(mut l, OP_LAYER_END) }
+
+/// Draws the cached picture `id` with its top left corner at (x, y).
+pub fn List.layer_draw(mut l: List, id: u32, x: f32, y: f32) {
+    op(mut l, OP_LAYER_DRAW)
+    op(mut l, id)
+    pair(mut l, x, y)
+}
+
+// Shorthands ----------------------------------------------------------------------------------
+
+pub fn List.disc(mut l: List, x: f32, y: f32, r: f32, color: u32) {
+    l.oval(x, y, r, r, 0.0, color)
+}
+
+pub fn List.oval(mut l: List, x: f32, y: f32, rx: f32, ry: f32, rot: f32, color: u32) {
+    l.begin()
+    l.arc(x, y, rx, ry, rot, 0.0, std.f32.TAU)
+    l.fill(color)
+}
+
+pub fn List.ring(mut l: List, x: f32, y: f32, r: f32, color: u32, width: f32) {
+    l.begin()
+    l.arc(x, y, r, r, 0.0, 0.0, std.f32.TAU)
+    l.stroke(color, width)
+}
+
+pub fn List.bar(mut l: List, x: f32, y: f32, w: f32, h: f32, color: u32) {
+    l.begin()
+    l.rect(x, y, w, h)
+    l.fill(color)
+}
+
+pub fn List.panel(mut l: List, x: f32, y: f32, w: f32, h: f32, r: f32, color: u32) {
+    l.begin()
+    l.round_rect(x, y, w, h, r)
+    l.fill(color)
+}
+
+pub fn List.segment(mut l: List, x0: f32, y0: f32, x1: f32, y1: f32, color: u32, width: f32) {
+    l.begin()
+    l.move_to(x0, y0)
+    l.line_to(x1, y1)
+    l.stroke(color, width)
+}
+
+/// Adds a closed polygon to a new path; `xy` holds x, y pairs.
+pub fn List.polygon(mut l: List, xy: [f32]) {
+    l.begin()
+    let i: u64 = 0
+    while i + 1 < xy.len() {
+        if i == 0 { l.move_to(xy[0], xy[1]) } else { l.line_to(xy[i], xy[i + 1]) }
+        i += 2
+    }
+    l.close()
+}
+
+/// Filled polygon; `xy` holds x, y pairs.
+pub fn List.shape(mut l: List, xy: [f32], color: u32) {
+    l.polygon(xy)
+    l.fill(color)
+}

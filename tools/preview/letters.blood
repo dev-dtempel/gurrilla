@@ -1,0 +1,14 @@
+namespace preview.letters
+
+/// `node tools/preview/render.mjs preview.letters.main out.png`
+pub fn main() fails { std.sys.IoError, NotFound } {
+    let l: draw.List = draw.List.new()
+    l.bar(0.0, 0.0, 1280.0, 720.0, draw.palette.INK)
+    letter.write(mut l, "ABCDEFGHIJKLM", 60.0, 140.0, 64.0, 11.0, draw.palette.CREAM, .Left)
+    letter.write(mut l, "NOPQRSTUVWXYZ", 60.0, 250.0, 64.0, 11.0, draw.palette.CREAM, .Left)
+    letter.write(mut l, "ÄÖÜß 0123456789", 60.0, 360.0, 64.0, 11.0, draw.palette.BUTTER, .Left)
+    letter.write(mut l, "+20 ×3 5% 1:30 GURR! WAS? (A/B) A-B 'N' .,", 60.0, 450.0, 40.0, 7.0, draw.palette.MINT, .Left)
+    letter.write(mut l, "Wer Tauben füttert, hat bald viele Freunde.", 640.0, 540.0, 22.0, 3.4, draw.palette.CREAM, .Center)
+    letter.write(mut l, "GURRILLA", 1220.0, 670.0, 90.0, 18.0, draw.palette.CRUST, .Right)
+    provide { std.sys.Host } { preview.save(l)? }
+}

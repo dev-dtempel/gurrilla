@@ -1,0 +1,82 @@
+namespace rules
+
+// What a roll touches. The trigger and the sight ask the same question, so the sight never lies.
+
+/// How much bigger than its drawing a pigeon is to a roll, in stage units.
+priv const FORGIVE: f32 = 7.0
+/// Smallest half axes of a body, so that far pigeons stay possible to hit.
+priv const MIN_BODY: f32 = 20.0
+priv const BODY_RX: f32 = 34.0
+priv const BODY_RY: f32 = 27.0
+priv const HEAD_DX: f32 = 24.0
+priv const HEAD_DY: f32 = 28.0
+priv const HEAD_R: f32 = 17.0
+
+/// The pigeon or prop a roll hits, by its index.
+@derive(Copy)
+priv enum Target {
+    Pigeon(u64)
+    Thing(u64)
+}
+
+/// Whether a roll thrown at stage position (`x`, `y`) would pay right now. The dove does not count.
+pub fn World.aims_at(w: World, x: f32, y: f32) -> bool {
+    match target_at(w, x, y) {
+        .Some(.Pigeon(i)) => w.birds[i].kind != .Dove
+        .Some(.Thing(_)) => true
+        .None => false
+    }
+}
+
+/// The frontmost target at stage position (`x`, `y`). The order is the one the town is painted in,
+/// from the front: on every plane flyers and walkers, then props, then peeking pigeons.
+priv fn target_at(w: World, x: f32, y: f32) -> Option<Target> {
+    let planes: [Plane; 3] = [.Near, .Mid, .Far]
+    for plane in planes {
+        if pigeon_at(w, plane, false, x, y) is .Some(i) { return .Some(.Pigeon(i)) }
+        if prop_at(w, plane, x, y) is .Some(i) { return .Some(.Thing(i)) }
+        if pigeon_at(w, plane, true, x, y) is .Some(i) { return .Some(.Pigeon(i)) }
+    }
+    .None
+}
+
+/// The pigeon painted last wins. `peeking` picks the ones behind the roofs or all others.
+priv fn pigeon_at(w: World, plane: Plane, peeking: bool, x: f32, y: f32) -> Option<u64> {
+    let i = w.birds.len()
+    while i > 0 {
+        i -= 1
+        let b = w.birds[i]
+        if b.plane != plane || b.pose == .Stuffed || (b.pose == .Peek) != peeking { continue }
+        if covers(w, i, b, x, y) { return .Some(i) }
+    }
+    .None
+}
+
+priv fn prop_at(w: World, plane: Plane, x: f32, y: f32) -> Option<u64> {
+    for i in 0..w.props.len() {
+        let p = w.props[i]
+        if p.plane != plane || p.uses == 0 { continue }
+        let dx = x - screen_x(p.plane, p.x, w.cam)
+        let dy = y - p.y
+        if dx * dx + dy * dy <= p.r * p.r { return .Some(i) }
+    }
+    .None
+}
+
+/// Whether stage position (`ax`, `ay`) touches the body or head of pigeon `i`.
+priv fn covers(w: World, i: u64, b: Bird, ax: f32, ay: f32) -> bool {
+    let s = b.size()
+    let sx = screen_x(b.plane, b.x, w.cam)
+    if b.pose == .Peek {
+        if b.rise <= 0.3 || ay >= w.notes[i].top { return false }
+    }
+    let rx = std.f32.max(MIN_BODY, BODY_RX * s + FORGIVE)
+    let ry = std.f32.max(MIN_BODY, BODY_RY * s + FORGIVE)
+    let dx = (ax - sx) / rx
+    let dy = (ay - b.y) / ry
+    if dx * dx + dy * dy <= 1.0 { return true }
+    let ex = ax - (sx + b.facing * HEAD_DX * s)
+    let ey = ay - (b.y - HEAD_DY * s)
+    let hr = HEAD_R * s + FORGIVE
+    ex * ex + ey * ey <= hr * hr
+}

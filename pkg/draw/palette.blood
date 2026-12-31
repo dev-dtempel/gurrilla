@@ -1,0 +1,44 @@
+namespace draw.palette
+
+// The shared colours of Krümelstadt at the golden hour, as 0xRRGGBBAA. Scenery stays in the muted
+// half; saturated accents and dark ink outlines are kept for things the player should look at.
+
+/// Outlines of characters and signs, and the darkest shade in the game. Never use pure black.
+pub const INK: u32 = 0x2a1836ff
+/// Shadows on scenery.
+pub const PLUM: u32 = 0x4a2d56ff
+/// Lettering on dark ground, enamel signs, highlights.
+pub const CREAM: u32 = 0xfff1d6ff
+pub const BUTTER: u32 = 0xffd98aff
+/// Bread crust and the warm accent of the interface.
+pub const CRUST: u32 = 0xe09a3eff
+pub const CRUST_DARK: u32 = 0xa85f24ff
+/// Headbands, warnings and lost points.
+pub const TOMATO: u32 = 0xe5484dff
+/// Bonus seconds and helpful things.
+pub const MINT: u32 = 0x58c4a3ff
+
+pub const SKY_TOP: u32 = 0x5d5a9eff
+pub const SKY_MID: u32 = 0xe88f86ff
+pub const SKY_LOW: u32 = 0xffd49aff
+pub const SUN: u32 = 0xfff0b8ff
+
+pub const ROOF: u32 = 0xc4573fff
+pub const ROOF_DARK: u32 = 0x8f3a3cff
+pub const SLATE: u32 = 0x5b5c86ff
+pub const PLASTER_OCHRE: u32 = 0xe6b26eff
+pub const PLASTER_ROSE: u32 = 0xdc9a8cff
+pub const PLASTER_SAGE: u32 = 0xa9b58dff
+pub const PLASTER_CREAM: u32 = 0xf0d9b0ff
+pub const TIMBER: u32 = 0x6b3f3aff
+
+/// Body, belly and wing of an ordinary pigeon.
+pub const FEATHER: u32 = 0x7f8fb8ff
+pub const FEATHER_LIGHT: u32 = 0xb4c0dcff
+pub const FEATHER_DARK: u32 = 0x4b5583ff
+/// The shimmer on the neck.
+pub const NECK_TEAL: u32 = 0x2fa89dff
+pub const NECK_VIOLET: u32 = 0xa157b5ff
+pub const LEGS: u32 = 0xee6a5fff
+pub const EYE: u32 = 0xffa62bff
+pub const DOVE: u32 = 0xfdf8efff

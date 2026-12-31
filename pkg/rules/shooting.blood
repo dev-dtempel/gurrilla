@@ -1,0 +1,176 @@
+namespace rules
+
+// Firing bread rolls: the bag, points and the combo. `aim.blood` finds out what a roll hits.
+
+priv const MAX_LEVEL: u32 = 5
+
+/// Handles the trigger. A dry click starts a reload; a real shot costs a roll unless rolls are
+/// free, and always reports where it went.
+priv fn fire(mut w: World, input: Input) {
+    if !input.fire { return }
+    let free_now = w.free > 0.0
+    if !free_now && w.rolls == 0 {
+        w.events.push(.DryFire)
+        start_reload(mut w)
+        return
+    }
+    if w.reloading {
+        w.reloading = false
+        w.reload_progress = 0.0
+    }
+    if !free_now { w.rolls -= 1 }
+    w.shots += 1
+    w.events.push(.Shot { x: input.aim_x, y: input.aim_y })
+    match target_at(w, input.aim_x, input.aim_y) {
+        .Some(.Pigeon(i)) => hit_bird(mut w, i)
+        .Some(.Thing(i)) => hit_prop(mut w, i)
+        .None => miss(mut w, input.aim_x, input.aim_y)
+    }
+}
+
+// Pigeons --------------------------------------------------------------------------------------
+
+priv fn hit_bird(mut w: World, i: u64) {
+    let b = w.birds[i]
+    let sx = screen_x(b.plane, b.x, w.cam)
+    if b.kind == .Dove {
+        dove_hit(mut w, i, sx)
+        return
+    }
+    w.hits += 1
+    if b.kind == .General && b.hp > 1 {
+        w.birds[i].hp = b.hp - 1
+        let _ = award(mut w, 25)
+        w.events.push(.GeneralHurt { x: sx, y: b.y, left: b.hp - 1 })
+        combo(mut w)
+        return
+    }
+    if b.kind == .Cap && b.hp > 1 {
+        w.birds[i].hp = 1
+        w.events.push(.CapOff { x: sx, y: b.y, size: b.size() })
+        take_off(mut w, i)
+        combo(mut w)
+        return
+    }
+    let points = award(mut w, base_points(b))
+    stuff(mut w, i)
+    w.fed += 1
+    w.events.push(.Hit { x: sx, y: b.y, kind: b.kind, size: b.size(), points: points })
+    if b.kind == .Courier {
+        w.time_left += EXTRA_S
+        w.events.push(.ExtraTime { x: sx, y: b.y, seconds: EXTRA_S })
+    }
+    combo(mut w)
+}
+
+/// Points before the multiplier: by plane, doubled for a cap's second roll, plus the bonuses.
+priv fn base_points(b: Bird) -> u32 {
+    let plane: u32 = match b.plane {
+        .Near => 10
+        .Mid => 20
+        .Far => 40
+    }
+    match b.kind {
+        .Courier => plane + 10
+        .Cap => plane * 2
+        .General => 250
+        _ => plane
+    }
+}
+
+/// Adds `base` times the level to the score.
+priv fn award(mut w: World, base: u32) -> u32 {
+    let points = base * w.level
+    w.score += points
+    points
+}
+
+/// Raises the streak; every fourth hit raises the level and reports it.
+priv fn combo(mut w: World) {
+    w.streak += 1
+    if w.streak < 4 { return }
+    w.streak = 0
+    if w.level >= MAX_LEVEL { return }
+    w.level += 1
+    if w.level > w.best_level { w.best_level = w.level }
+    w.events.push(.ComboUp(w.level))
+}
+
+/// The dove of peace: the points go, the multiplier goes, the dove tumbles anyway.
+priv fn dove_hit(mut w: World, i: u64, sx: f32) {
+    let b = w.birds[i]
+    let lost = std.num.min(50, w.score)
+    w.score -= lost
+    w.level = 1
+    w.streak = 0
+    stuff(mut w, i)
+    w.events.push(.DoveHit { x: sx, y: b.y, size: b.size(), lost: lost })
+}
+
+priv fn miss(mut w: World, ax: f32, ay: f32) {
+    w.events.push(.Miss { x: ax, y: ay })
+    if w.level > 1 { w.events.push(.ComboLost) }
+    w.level = 1
+    w.streak = 0
+}
+
+// Props ----------------------------------------------------------------------------------------
+
+priv fn hit_prop(mut w: World, i: u64) {
+    let p = w.props[i]
+    let sx = screen_x(p.plane, p.x, w.cam)
+    let base: u32 = match p.kind {
+        .Clock => 50
+        .Basket => 20
+        .Vane => 30
+        .Laundry => 20
+    }
+    let points = base * w.level
+    w.props[i].uses -= 1
+    w.props[i].since = 0.0
+    w.score += points
+    w.hits += 1
+    w.events.push(.PropHit { kind: p.kind, x: sx, y: p.y, points: points })
+    match p.kind {
+        .Clock => {
+            w.slow = 5.0
+            scatter(mut w)
+        }
+        .Basket => {
+            w.rolls = BAG
+            w.reloading = false
+            w.reload_progress = 0.0
+            w.free = 6.0
+        }
+        .Laundry => burst(mut w, p)
+        .Vane => ()
+    }
+    combo(mut w)
+}
+
+/// The clock's bell startles every walker and peeker into the air.
+priv fn scatter(mut w: World) {
+    for i in 0..w.birds.len() {
+        if w.birds[i].pose == .Walk || w.birds[i].pose == .Peek { take_off(mut w, i) }
+    }
+}
+
+/// Three pigeons burst out from behind the fallen sheet.
+priv fn burst(mut w: World, p: Prop) {
+    for k in 0..3 {
+        if w.birds.len() >= MAX_BIRDS { return }
+        let dir = if k == 0 {
+            1.0
+        } else if k == 1 {
+            -1.0
+        } else if w.rng.unit_f32() < 0.5 {
+            1.0
+        } else {
+            -1.0
+        }
+        let x = p.x + w.rng.range_f32(-50.0, 50.0)
+        let y = p.y - w.rng.range_f32(0.0, 40.0)
+        let speed = w.rng.range_f32(230.0, 330.0)
+        let _ = add_bird(mut w, pick_kind(mut w), .Near, .Fly, x, y, dir * speed)
+    }
+}

@@ -1,0 +1,96 @@
+namespace flock
+
+priv fn shot_fx(mut f: Fx, x: f32, y: f32, view_w: f32) {
+    let pivot: f32 = view_w * 0.5
+    let dx: f32 = x - pivot
+    let dy: f32 = y - 742.0
+    let distance: f32 = std.f32.max(1.0, std.f32.hypot(dx, dy))
+    let mx: f32 = pivot + dx / distance * 140.0
+    let my: f32 = 742.0 + dy / distance * 140.0
+    let i: u64 = emit(mut f, .Roll, mx, my, (x - mx) / 0.09, (y - my) / 0.09, 0.09, 1.0, draw.palette.CRUST)
+    f.parts[i].spin = 15.0
+    for j in 0..7u64 {
+        let a: f32 = f.rng.range_f32(0.0, std.f32.TAU)
+        let speed: f32 = f.rng.range_f32(15.0, 55.0)
+        emit(mut f, .Puff, mx, my, a.cos() * speed, a.sin() * speed, 0.42, f.rng.range_f32(5.0, 11.0), draw.palette.CREAM)
+    }
+    f.recoil_amount = 1.0
+    f.shake_amount = std.f32.max(f.shake_amount, 0.12)
+}
+
+priv fn hit_fx(mut f: Fx, x: f32, y: f32, kind: rules.Kind, size: f32, points: u32) {
+    let count: u64 = 8 + f.rng.below(7)
+    feather_burst(mut f, x, y, count, size, kind == .Dove)
+    crumb_burst(mut f, x, y, 8, size)
+    emit(mut f, .Star, x, y, 0.0, 0.0, 0.18, 22.0 * size, draw.palette.CREAM)
+    let gold: bool = points >= 100
+    emit_label(mut f, "+$points", x, y - 20.0 * size, if gold { 36.0 } else { 27.0 }, if gold { draw.palette.BUTTER } else { draw.palette.CREAM })
+    f.shake_amount = std.f32.max(f.shake_amount, if gold { 0.85 } else { 0.55 })
+}
+
+priv fn feather_burst(mut f: Fx, x: f32, y: f32, count: u64, scale: f32, white: bool) {
+    for j in 0..count {
+        let a: f32 = f.rng.range_f32(-std.f32.PI, std.f32.PI)
+        let speed: f32 = f.rng.range_f32(35.0, 120.0) * scale
+        let color: u32 = if white { draw.palette.DOVE } else if j % 3 == 0 { draw.palette.FEATHER_LIGHT } else { draw.palette.FEATHER }
+        emit(mut f, .Feather, x, y, a.cos() * speed, a.sin() * speed - 35.0, f.rng.range_f32(0.75, 1.35), f.rng.range_f32(4.0, 8.0) * scale, color)
+    }
+}
+
+priv fn crumb_burst(mut f: Fx, x: f32, y: f32, count: u64, scale: f32) {
+    for j in 0..count {
+        let a: f32 = f.rng.range_f32(-std.f32.PI, std.f32.PI)
+        let speed: f32 = f.rng.range_f32(25.0, 105.0) * scale
+        let color: u32 = if j % 2 == 0 { draw.palette.CRUST } else { draw.palette.BUTTER }
+        emit(mut f, .Crumb, x, y, a.cos() * speed, a.sin() * speed, f.rng.range_f32(0.35, 0.75), f.rng.range_f32(1.3, 2.8) * scale, color)
+    }
+}
+
+priv fn miss_fx(mut f: Fx, x: f32, y: f32) {
+    crumb_burst(mut f, x, y, 7, 0.8)
+    let _ = emit(mut f, .Ring, x, y, 0.0, 0.0, 0.45, 8.0, draw.palette.CREAM)
+}
+
+priv fn cap_off_fx(mut f: Fx, x: f32, y: f32, size: f32) {
+    let i: u64 = emit(mut f, .Cap, x, y - 25.0 * size, f.rng.range_f32(-80.0, 80.0), -150.0 * size, 1.1, 15.0 * size, draw.palette.CRUST)
+    f.parts[i].spin = 13.0
+    spark_burst(mut f, x, y - 20.0 * size, 9, size)
+    f.shake_amount = std.f32.max(f.shake_amount, 0.4)
+}
+
+priv fn spark_burst(mut f: Fx, x: f32, y: f32, count: u64, scale: f32) {
+    for j in 0..count {
+        let a: f32 = f.rng.range_f32(0.0, std.f32.TAU)
+        let speed: f32 = f.rng.range_f32(35.0, 110.0) * scale
+        emit(mut f, .Spark, x, y, a.cos() * speed, a.sin() * speed, f.rng.range_f32(0.25, 0.6), f.rng.range_f32(3.0, 6.0) * scale, if j % 2 == 0 { draw.palette.BUTTER } else { draw.palette.CREAM })
+    }
+}
+
+priv fn dove_fx(mut f: Fx, x: f32, y: f32, size: f32, lost: u32) {
+    feather_burst(mut f, x, y, 14, size, true)
+    emit_label(mut f, "-$lost", x, y - 22.0, 31.0, draw.palette.TOMATO)
+    f.shake_amount = std.f32.max(f.shake_amount, 0.25)
+}
+
+priv fn extra_time_fx(mut f: Fx, x: f32, y: f32, seconds: f32) {
+    emit_label(mut f, "+${seconds.to_u64()} S", x, y - 20.0, 30.0, draw.palette.MINT)
+    let _ = emit(mut f, .Clock, x + 57.0, y - 47.0, 0.0, -35.0, 1.0, 10.0, draw.palette.MINT)
+    spark_burst(mut f, x, y, 6, 0.7)
+}
+
+priv fn prop_fx(mut f: Fx, x: f32, y: f32, points: u32) {
+    spark_burst(mut f, x, y, 12, 1.0)
+    emit_label(mut f, "+$points", x, y - 18.0, 27.0, draw.palette.CREAM)
+}
+
+priv fn combo_fx(mut f: Fx, level: u32) {
+    emit_label(mut f, "×$level", f.last_x + 34.0, f.last_y - 38.0, 36.0, draw.palette.BUTTER)
+    spark_burst(mut f, f.last_x, f.last_y, 6, 0.8)
+}
+
+priv fn general_fx(mut f: Fx, x: f32, y: f32) {
+    feather_burst(mut f, x, y, 18, 1.8, false)
+    crumb_burst(mut f, x, y, 10, 1.5)
+    emit(mut f, .Star, x, y, 0.0, 0.0, 0.22, 36.0, draw.palette.CREAM)
+    f.shake_amount = 1.0
+}

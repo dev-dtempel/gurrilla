@@ -1,0 +1,105 @@
+namespace letter
+
+// The game's own hand-lettered alphabet: capitals, umlauts, digits and punctuation.
+
+@derive(Copy, Eq)
+pub enum Align {
+    Left
+    Center
+    Right
+}
+
+/// Space between two letters in grid units, on top of the brush width.
+priv const GAP: f32 = 1.5
+/// The grid is ten units high.
+priv const GRID: f32 = 10.0
+
+/// Writes `text` with its baseline at `y`. `size` is the height of a capital, `weight` the width
+/// of the brush. Lower case letters come out as capitals.
+pub fn write(
+    mut l: draw.List,
+    text: str,
+    x: f32,
+    y: f32,
+    size: f32,
+    weight: f32,
+    color: u32,
+    align: Align,
+) {
+    let unit: f32 = size / GRID
+    let left: f32 = match align {
+        .Left => x
+        .Center => x - width(text, size) * 0.5
+        .Right => x - width(text, size)
+    }
+    let pen: f32 = left
+    l.begin()
+    for c in text.chars() {
+        let drawing: Glyph = glyph(capital(c))
+        trace(mut l, drawing.path, pen, y, unit)
+        pen += (drawing.wide + GAP + brush_room(c)) * unit
+    }
+    l.stroke(color, weight)
+}
+
+/// Writes `text` twice: a wide rim first, then the letters on top. For lettering on busy ground.
+pub fn write_rimmed(
+    mut l: draw.List,
+    text: str,
+    x: f32,
+    y: f32,
+    size: f32,
+    weight: f32,
+    color: u32,
+    rim: u32,
+    align: Align,
+) {
+    write(mut l, text, x, y, size, weight + size * 0.2, rim, align)
+    write(mut l, text, x, y, size, weight, color, align)
+}
+
+/// Width of `text` when written at `size`.
+pub fn width(text: str, size: f32) -> f32 {
+    let total: f32 = 0.0
+    for c in text.chars() { total += glyph(capital(c)).wide + GAP + brush_room(c) }
+    if total == 0.0 { 0.0 } else { (total - GAP) * size / GRID }
+}
+
+// Thin marks need less air than letters.
+priv fn brush_room(c: u32) -> f32 {
+    if c == ' ' || c == '.' || c == ',' || c == '\'' { 0.6 } else { 1.1 }
+}
+
+/// The capital of a letter; `ß` and everything else stays as it is.
+pub fn capital(c: u32) -> u32 {
+    if c >= 'a' && c <= 'z' { return c - 32 }
+    if c >= 0xe0 && c <= 0xfe && c != 0xf7 && c != 0xdf { return c - 32 }
+    c
+}
+
+priv fn trace(mut l: draw.List, path: str, x: f32, y: f32, unit: f32) {
+    let r: Reader = Reader { path, at: 0 }
+    while r.next_op() is .Some(op) {
+        if op == 'M' {
+            let (px, py) = r.point(x, y, unit)
+            l.move_to(px, py)
+        } else if op == 'L' {
+            let (px, py) = r.point(x, y, unit)
+            l.line_to(px, py)
+        } else if op == 'Q' {
+            let (cx, cy) = r.point(x, y, unit)
+            let (px, py) = r.point(x, y, unit)
+            l.quad_to(cx, cy, px, py)
+        } else if op == 'O' {
+            let (cx, cy) = r.point(x, y, unit)
+            let rx: f32 = r.number() * unit
+            let ry: f32 = r.number() * unit
+            l.move_to(cx + rx, cy)
+            l.arc(cx, cy, rx, ry, 0.0, 0.0, std.f32.TAU)
+        } else {
+            let (px, py) = r.point(x, y, unit)
+            l.move_to(px, py)
+            l.line_to(px, py + 0.01)
+        }
+    }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "gurrilla-preview",
+  "private": true,
+  "type": "module",
+  "description": "Renders Gurrilla display lists to PNG files for development",
+  "dependencies": {
+    "@napi-rs/canvas": "^0.1.68"
+  }
+}

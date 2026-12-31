@@ -1,0 +1,116 @@
+namespace scene
+
+// Layer identifiers shared with the game and tested against the display list contract.
+pub const LAYER_FAR: u32 = 2
+pub const LAYER_MID: u32 = 3
+pub const LAYER_NEAR: u32 = 4
+pub const LIGHTS_FAR: u32 = 5
+pub const LIGHTS_MID: u32 = 6
+pub const LIGHTS_NEAR: u32 = 7
+pub const NIGHT_FAR: u32 = 12
+pub const NIGHT_MID: u32 = 13
+pub const NIGHT_NEAR: u32 = 14
+
+/// Surface palette pre-mixed for atmospheric depth and time of day.
+priv struct Theme {
+    pub night: bool
+    pub haze: u32
+    pub haze_amt: f32
+    pub shadow: u32
+    pub shade_tint: u32
+    pub sun_tint: u32
+    pub ochre: u32
+    pub rose: u32
+    pub sage: u32
+    pub cream: u32
+    pub roof: u32
+    pub roof_dark: u32
+    pub slate: u32
+    pub timber: u32
+    pub stone: u32
+    pub stone_dark: u32
+    pub hill_back: u32
+    pub hill_front: u32
+    pub hill_lit: u32
+    pub leaf: u32
+    pub leaf_lit: u32
+    pub glass: u32
+    pub glass_lit: u32
+    pub gold: u32
+    pub flower_red: u32
+    pub flower_gold: u32
+}
+
+priv fn depth_mix(c: u32, haze: u32, amt: f32, night: bool) -> u32 {
+    let base: u32 = if night {
+        let dark: u32 = draw.mix(draw.palette.INK, draw.palette.PLUM, 0.38)
+        let cool: u32 = draw.mix(dark, draw.palette.SKY_TOP, 0.28)
+        draw.mix(c, cool, 0.68)
+    } else {
+        c
+    }
+    draw.mix(base, haze, amt)
+}
+
+priv fn theme_for(plane: rules.Plane, night: bool) -> Theme {
+    let amt: f32 = match plane {
+        .Far => 0.46
+        .Mid => 0.21
+        .Near => 0.0
+    }
+    let day_haze: u32 = draw.mix(draw.palette.SKY_MID, draw.palette.SKY_LOW, 0.32)
+    let night_haze: u32 = draw.mix(draw.palette.INK, draw.palette.SKY_TOP, 0.42)
+    let haze: u32 = if night { night_haze } else { day_haze }
+    let shadow_raw: u32 = draw.mix(draw.palette.PLUM, draw.palette.INK, 0.32)
+    let sun_raw: u32 = if night {
+        draw.mix(draw.palette.SLATE, draw.palette.SKY_TOP, 0.5)
+    } else {
+        draw.mix(draw.palette.SUN, draw.palette.BUTTER, 0.45)
+    }
+    let stone_base: u32 = draw.mix(draw.palette.PLASTER_CREAM, draw.palette.PLUM, 0.26)
+    let stone_sh: u32 = draw.mix(stone_base, draw.palette.PLUM, 0.36)
+    let hill_b: u32 = draw.mix(draw.palette.PLASTER_SAGE, draw.palette.SLATE, 0.38)
+    let hill_f: u32 = draw.mix(draw.palette.PLASTER_SAGE, draw.palette.CRUST_DARK, 0.24)
+    let hill_l: u32 = draw.mix(draw.palette.PLASTER_SAGE, draw.palette.BUTTER, 0.44)
+    let leaf_b: u32 = draw.mix(draw.palette.PLASTER_SAGE, draw.palette.INK, 0.30)
+    let leaf_l: u32 = draw.mix(draw.palette.MINT, draw.palette.BUTTER, 0.42)
+    let glass_b: u32 = draw.mix(draw.palette.PLUM, draw.palette.SLATE, 0.52)
+    let glass_l: u32 = draw.mix(draw.palette.SKY_MID, draw.palette.SUN, 0.45)
+    Theme {
+        night
+        haze
+        haze_amt: amt
+        shadow: depth_mix(shadow_raw, haze, amt * 0.85, night)
+        shade_tint: draw.with_alpha(depth_mix(draw.palette.PLUM, haze, amt * 0.5, night), 0.34)
+        sun_tint: sun_raw
+        ochre: depth_mix(draw.palette.PLASTER_OCHRE, haze, amt, night)
+        rose: depth_mix(draw.palette.PLASTER_ROSE, haze, amt, night)
+        sage: depth_mix(draw.palette.PLASTER_SAGE, haze, amt, night)
+        cream: depth_mix(draw.palette.PLASTER_CREAM, haze, amt, night)
+        roof: depth_mix(draw.palette.ROOF, haze, amt, night)
+        roof_dark: depth_mix(draw.palette.ROOF_DARK, haze, amt, night)
+        slate: depth_mix(draw.palette.SLATE, haze, amt, night)
+        timber: depth_mix(draw.palette.TIMBER, haze, amt, night)
+        stone: depth_mix(stone_base, haze, amt, night)
+        stone_dark: depth_mix(stone_sh, haze, amt, night)
+        hill_back: depth_mix(hill_b, haze, amt + 0.14, night)
+        hill_front: depth_mix(hill_f, haze, amt + 0.04, night)
+        hill_lit: depth_mix(hill_l, haze, amt, night)
+        leaf: depth_mix(leaf_b, haze, amt, night)
+        leaf_lit: depth_mix(leaf_l, haze, amt, night)
+        glass: depth_mix(glass_b, haze, amt * 0.8, night)
+        glass_lit: depth_mix(glass_l, haze, amt * 0.7, night)
+        gold: depth_mix(draw.palette.BUTTER, haze, amt * 0.6, night)
+        flower_red: depth_mix(draw.palette.TOMATO, haze, amt + 0.08, night)
+        flower_gold: depth_mix(draw.palette.BUTTER, haze, amt + 0.05, night)
+    }
+}
+
+/// Shades a base colour for its left shadow side and right sunlit side.
+priv fn lit_pair(t: Theme, base: u32) -> (u32, u32) {
+    let sh_amt: f32 = if t.night { 0.34 } else { 0.28 }
+    let lit_amt: f32 = if t.night { 0.14 } else { 0.30 }
+    let left: u32 = draw.mix(base, t.shadow, sh_amt)
+    let right: u32 = draw.mix(base, t.sun_tint, lit_amt)
+    (left, right)
+}

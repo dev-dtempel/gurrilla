@@ -1,0 +1,61 @@
+namespace tune
+
+// Melodies as text. A word is a note name, an octave and, after a colon, a length in eighths:
+// "g#4:2" is a quarter note. A dash is a rest. Words without a length name pitches only.
+
+@derive(Copy)
+pub struct Note {
+    /// Beats since the start of the piece.
+    pub at: f32
+    /// Length in beats.
+    pub length: f32
+    /// MIDI note number, 0 for a rest.
+    pub pitch: f32
+}
+
+/// Reads a melody whose notes follow each other without gaps.
+pub fn read(text: str) -> Vec<Note> {
+    let notes: Vec<Note> = []
+    let at: f32 = 0.0
+    for word in text.split(" ") {
+        if !word.is_empty() {
+            let note = read_word(word, at)
+            at += note.length
+            notes.push(note)
+        }
+    }
+    notes
+}
+
+fn read_word(word: str, at: f32) -> Note {
+    let i: u64 = 1
+    let pitch: f32 = 0.0
+    if word.byte(0) != '-' {
+        pitch = semitone(word.byte(0)) + 12.0
+        if word.byte(1) == '#' {
+            pitch += 1.0
+            i = 2
+        }
+        pitch += (word.byte(i) - '0').to_f32() * 12.0
+        i += 1
+    }
+    let eighths: f32 = 0.0
+    while i + 1 < word.len() {
+        i += 1
+        eighths = eighths * 10.0 + (word.byte(i) - '0').to_f32()
+    }
+    Note { at: at, length: eighths * 0.5, pitch: pitch }
+}
+
+/// Steps of a note name above C.
+fn semitone(name: u8) -> f32 {
+    match name {
+        'c' => 0.0
+        'd' => 2.0
+        'e' => 4.0
+        'f' => 5.0
+        'g' => 7.0
+        'a' => 9.0
+        _ => 11.0
+    }
+}

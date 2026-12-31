@@ -1,0 +1,24 @@
+namespace draw
+
+// Colours are packed 0xRRGGBBAA, the way the host reads them.
+
+/// Opaque colour from 0xRRGGBB.
+pub fn rgb(hex: u32) -> u32 { (hex << 8) | 255 }
+
+/// The same colour with opacity `a` (0..1).
+pub fn with_alpha(color: u32, a: f32) -> u32 {
+    let byte: u32 = (std.f32.clamp(a, 0.0, 1.0) * 255.0 + 0.5).to_u32()
+    (color & 0xffffff00) | byte
+}
+
+/// Blends every channel from `a` (t = 0) to `b` (t = 1).
+pub fn mix(a: u32, b: u32, t: f32) -> u32 {
+    let k: f32 = std.f32.clamp(t, 0.0, 1.0)
+    channel(a, b, k, 24) | channel(a, b, k, 16) | channel(a, b, k, 8) | channel(a, b, k, 0)
+}
+
+priv fn channel(a: u32, b: u32, t: f32, shift: u32) -> u32 {
+    let from: f32 = ((a >> shift) & 255).to_f32()
+    let to: f32 = ((b >> shift) & 255).to_f32()
+    (from + (to - from) * t + 0.5).to_u32() << shift
+}

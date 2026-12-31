@@ -1,0 +1,168 @@
+namespace gurrilla.exports
+
+// The WebAssembly interface. `docs/host-api.md` describes it for hosts; `web/main.js` is one.
+// Every function takes the handle from `gurr_new`. A wrong handle is ignored.
+
+/// Starts the game and returns its handle, 0 when memory ran out.
+@export("gurr_new")
+pub fn gurr_new(seed: u64) -> u64 {
+    match move std.hot.try_box_new(gurrilla.App.new(seed)) {
+        .Ok(handle) => handle
+        .Err(_) => 0
+    }
+}
+
+/// Tells the game how wide the stage is (its height is always 720).
+@export("gurr_resize")
+pub fn gurr_resize(h: u64, view_w: f32) {
+    let _ = std.hot.try_with_box_mut<gurrilla.App, ()>(h) { mut a => a.resize(view_w) }
+}
+
+/// Less movement on screen for people who asked their system for it.
+@export("gurr_calm")
+pub fn gurr_calm(h: u64, on: u32) {
+    let _ = std.hot.try_with_box_mut<gurrilla.App, ()>(h) { mut a => a.set_calm(on != 0) }
+}
+
+/// The pointer moved to stage position (x, y).
+@export("gurr_point")
+pub fn gurr_point(h: u64, x: f32, y: f32, touch: u32) {
+    let _ = std.hot.try_with_box_mut<gurrilla.App, ()>(h) { mut a => a.point(x, y, touch != 0) }
+}
+
+/// The pointer was pressed at (x, y): button 0 is left or a tap, 2 is right.
+@export("gurr_press")
+pub fn gurr_press(h: u64, x: f32, y: f32, button: u32, touch: u32) {
+    let _ = std.hot.try_with_box_mut<gurrilla.App, ()>(h) { mut a =>
+        a.point(x, y, touch != 0)
+        a.press(button)
+    }
+}
+
+/// A finger dragged the town by `dx` stage units.
+@export("gurr_drag")
+pub fn gurr_drag(h: u64, dx: f32) {
+    let _ = std.hot.try_with_box_mut<gurrilla.App, ()>(h) { mut a => a.drag_town(dx) }
+}
+
+/// A key went down (1) or up (0). See the `KEY_` constants in `app.blood`; 32 and above are characters.
+@export("gurr_key")
+pub fn gurr_key(h: u64, code: u32, down: u32) {
+    let _ = std.hot.try_with_box_mut<gurrilla.App, ()>(h) { mut a => a.key(code, down != 0) }
+}
+
+/// The page lost focus: a running round pauses.
+@export("gurr_blur")
+pub fn gurr_blur(h: u64) {
+    let _ = std.hot.try_with_box_mut<gurrilla.App, ()>(h) { mut a => a.blur() }
+}
+
+/// 1 while the game waits for typed text (a name for the score board).
+@export("gurr_wants_text")
+pub fn gurr_wants_text(h: u64) -> u32 {
+    let wants: Option<bool> = std.hot.try_with_box<gurrilla.App, bool>(h) { a => a.wants_text() }
+    if wants ?? false { 1 } else { 0 }
+}
+
+/// Writes the display list that paints all cached layers. Returns its length in words; when that
+/// is more than `out` holds, nothing was written.
+@export("gurr_layers")
+pub fn gurr_layers(h: u64, mut out: [u32]) -> u32 {
+    let .Some(a) = std.hot.try_box_take<gurrilla.App>(h) else { return 0 }
+    a.record_layers()
+    let n: u32 = copy_words(a.frame.words, mut out)
+    give_back(h, move a)
+    n
+}
+
+/// Advances the game by `dt` seconds and writes the display list of the new picture.
+@export("gurr_frame")
+pub fn gurr_frame(h: u64, dt: f32, mut out: [u32]) -> u32 {
+    let .Some(a) = std.hot.try_box_take<gurrilla.App>(h) else { return 0 }
+    a.advance(dt)
+    a.paint()
+    let n: u32 = copy_words(a.frame.words, mut out)
+    give_back(h, move a)
+    n
+}
+
+/// Writes the sounds that were triggered since the last call, four words each: sound number, then
+/// volume, pan (-1 to 1) and playback rate as f32. Returns the number of words written. Sounds that
+/// do not fit into `out` are dropped.
+@export("gurr_cues")
+pub fn gurr_cues(h: u64, mut out: [u32]) -> u32 {
+    let .Some(a) = std.hot.try_box_take<gurrilla.App>(h) else { return 0 }
+    let n: u64 = std.num.min(a.cues.words.len(), out.len() / 4 * 4)
+    for i in 0..n { out[i] = a.cues.words[i] }
+    a.cues.words.clear()
+    give_back(h, move a)
+    n.to_u32()
+}
+
+/// Volume of the music right now, 0 to 1.
+@export("gurr_music_level")
+pub fn gurr_music_level(h: u64) -> f32 {
+    let level: Option<f32> = std.hot.try_with_box<gurrilla.App, f32>(h) { a => a.music_level() }
+    level ?? 0.0
+}
+
+/// The piece that should play now: 1 while a round is on, else 0.
+@export("gurr_music_part")
+pub fn gurr_music_part(h: u64) -> u32 {
+    let part: Option<u32> = std.hot.try_with_box<gurrilla.App, u32>(h) { a => a.music_part() }
+    part ?? 0
+}
+
+/// 1 when sound is switched off.
+@export("gurr_muted")
+pub fn gurr_muted(h: u64) -> u32 {
+    let muted: Option<bool> = std.hot.try_with_box<gurrilla.App, bool>(h) { a => a.board.muted }
+    if muted ?? false { 1 } else { 0 }
+}
+
+/// Renders piece `part` of the music as 32000 Hz mono samples and returns their number, or how
+/// many `out` must hold when it is too small. Part 0 is the title loop, 1 the round loop.
+@export("gurr_song")
+pub fn gurr_song(part: u32, mut out: [f32]) -> u32 { tune.render(part, mut out).to_u32() }
+
+/// Restores what `gurr_save` once wrote (UTF-8 text). Damaged data is ignored.
+@export("gurr_load")
+pub fn gurr_load(h: u64, data: [u8]) {
+    let _ = std.hot.try_with_box_mut<gurrilla.App, ()>(h) { mut a => a.load(data) }
+}
+
+/// Writes settings and scores as UTF-8 text when they changed since the last call. Returns the
+/// number of bytes, 0 when nothing changed. When that is more than `out` holds, nothing was written
+/// and the changes still wait to be saved.
+@export("gurr_save")
+pub fn gurr_save(h: u64, mut out: [u8]) -> u32 {
+    let .Some(a) = std.hot.try_box_take<gurrilla.App>(h) else { return 0 }
+    let n: u64 = 0
+    if a.dirty {
+        let text: str = a.save_text()
+        n = text.len()
+        a.dirty = !copy_text(text, mut out)
+    }
+    give_back(h, move a)
+    n.to_u32()
+}
+
+priv fn give_back(h: u64, move a: gurrilla.App) {
+    let _ = std.hot.try_box_put<gurrilla.App>(h, move a)
+}
+
+/// Copies `text` when `out` holds all of it.
+priv fn copy_text(text: str, mut out: [u8]) -> bool {
+    let bytes: [u8] = text
+    if bytes.len() > out.len() { return false }
+    for i in 0..bytes.len() { out[i] = bytes[i] }
+    true
+}
+
+/// Copies `words` when `out` holds all of them; returns how many there are.
+priv fn copy_words(words: Vec<u32>, mut out: [u32]) -> u32 {
+    if words.len() <= out.len() {
+        for i in 0..words.len() { out[i] = words[i] }
+    }
+    words.len().to_u32()
+}

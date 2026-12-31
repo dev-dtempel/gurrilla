@@ -1,0 +1,184 @@
+namespace rules
+
+// The vocabulary of the game. The simulation (`World`), the artwork (`flock`, `scene`) and the app
+// all speak in these types, so change them only together.
+//
+// Coordinates: the stage is 720 units high and `view_w` units wide, y points down. Scenery and
+// pigeons live on one of three planes. A point at plane x is shown at stage x = `screen_x`.
+
+/// Height of the stage in units; the host scales it to the window.
+pub const STAGE_H: f32 = 720.0
+/// Narrowest and widest stage the game supports.
+pub const MIN_VIEW_W: f32 = 960.0
+pub const MAX_VIEW_W: f32 = 1680.0
+/// Width of the panorama on the near plane; the camera runs from 0 to `WORLD_W - view_w`.
+pub const WORLD_W: f32 = 3200.0
+/// Length of a round in seconds, before courier bonuses.
+pub const ROUND_S: f32 = 90.0
+/// Bread rolls in a full bag.
+pub const BAG: u32 = 7
+
+@derive(Copy, Eq, Show)
+pub enum Plane {
+    Far
+    Mid
+    Near
+}
+
+/// How far the plane scrolls for each unit the camera moves.
+pub fn Plane.parallax(p: Plane) -> f32 {
+    match p {
+        .Far => 0.5
+        .Mid => 0.75
+        .Near => 1.0
+    }
+}
+
+/// Size of a pigeon on this plane, relative to its drawing at scale 1.
+pub fn Plane.scale(p: Plane) -> f32 {
+    match p {
+        .Far => 0.45
+        .Mid => 0.75
+        .Near => 1.2
+    }
+}
+
+/// Width of the plane's scenery, wide enough for every supported stage: 2440, 2820 and 3200.
+pub fn Plane.width(p: Plane) -> f32 {
+    (WORLD_W - MAX_VIEW_W) * p.parallax() + MAX_VIEW_W
+}
+
+/// Stage x of plane coordinate `x` when the camera stands at `cam`.
+pub fn screen_x(p: Plane, x: f32, cam: f32) -> f32 { x - cam * p.parallax() }
+
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    /// An ordinary rebel with a red headband.
+    Street
+    /// Wears a bottle cap as a helmet: the first roll knocks it off, the second one counts.
+    Cap
+    /// A hurried carrier pigeon with a letter: brings extra seconds.
+    Courier
+    /// The white dove of peace: feeding it costs points.
+    Dove
+    /// General Gurr, the huge leader who shows up near the end of a round.
+    General
+}
+
+@derive(Copy, Eq, Show)
+pub enum Pose {
+    /// Crosses the sky, flapping.
+    Fly
+    /// Struts along a ridge with a bobbing head.
+    Walk
+    /// Rises from behind the skyline, looks around and sinks again.
+    Peek
+    /// Got a roll: tumbles down happily with the roll in its beak. Cannot be hit again.
+    Stuffed
+}
+
+@derive(Copy)
+pub struct Bird {
+    pub id: u32
+    pub kind: Kind
+    pub pose: Pose
+    pub plane: Plane
+    /// Centre of the body in plane units. For `Walk` the feet are at y + 30 * scale.
+    pub x: f32
+    pub y: f32
+    pub vx: f32
+    pub vy: f32
+    /// 1 looks right, -1 looks left.
+    pub facing: f32
+    /// Animation clock in cycles: one wing beat, two steps or one look around per unit.
+    pub cycle: f32
+    /// Seconds spent in the current pose.
+    pub age: f32
+    /// Rolls it still takes.
+    pub hp: u32
+    /// How far a peeking pigeon has risen, 0 (hidden) to 1; always 1 in the other poses.
+    pub rise: f32
+    /// Rotation of the body in radians, used while tumbling.
+    pub tilt: f32
+    /// Cosmetic variant, 0 to 3.
+    pub look: u32
+    /// Extra size factor: 1 for all but the general.
+    pub bulk: f32
+}
+
+/// Everything that scales the drawing of the pigeon.
+pub fn Bird.size(b: Bird) -> f32 { b.plane.scale() * b.bulk }
+
+@derive(Copy, Eq, Show)
+pub enum PropKind {
+    /// Church clock on the far plane: rings the bell and slows time down.
+    Clock
+    /// Bread basket on the bakery's crane: rolls are free for a few seconds.
+    Basket
+    /// Weather cat on the mid plane: spins and pays a little.
+    Vane
+    /// Bed sheet on the washing line: falls and startles the pigeons behind it.
+    Laundry
+}
+
+/// A shootable part of the scenery.
+@derive(Copy)
+pub struct Prop {
+    pub kind: PropKind
+    pub plane: Plane
+    pub x: f32
+    pub y: f32
+    /// Hit radius in stage units.
+    pub r: f32
+    /// Hits that still have an effect in this round.
+    pub uses: u32
+    /// Seconds since the last hit; at least 1000 when it was never hit.
+    pub since: f32
+}
+
+/// What happened during the last step, for sounds and effects. Positions are stage coordinates.
+@derive(Copy)
+pub enum Event {
+    Shot { x: f32, y: f32 }
+    DryFire
+    Miss { x: f32, y: f32 }
+    Hit { x: f32, y: f32, kind: Kind, size: f32, points: u32 }
+    CapOff { x: f32, y: f32, size: f32 }
+    DoveHit { x: f32, y: f32, size: f32, lost: u32 }
+    ExtraTime { x: f32, y: f32, seconds: f32 }
+    PropHit { kind: PropKind, x: f32, y: f32, points: u32 }
+    /// The multiplier rose to `level`.
+    ComboUp { level: u32 }
+    /// The multiplier fell back to 1 from something higher.
+    ComboLost
+    ReloadStart
+    RollLoaded
+    ReloadDone
+    /// A pigeon came into view at stage position `x`.
+    Coo { x: f32 }
+    GeneralArrives
+    GeneralHurt { x: f32, y: f32, left: u32 }
+    /// Ten seconds are left.
+    LastSeconds
+    RoundOver
+}
+
+/// What the player did since the last step.
+@derive(Copy)
+pub struct Input {
+    /// Width of the stage, `MIN_VIEW_W` to `MAX_VIEW_W`.
+    pub view_w: f32 = 1280.0
+    /// Pointer in stage coordinates.
+    pub aim_x: f32 = 640.0
+    pub aim_y: f32 = 360.0
+    /// True in the step in which the trigger was pulled.
+    pub fire: bool = false
+    /// True in the step in which a reload was asked for.
+    pub reload: bool = false
+    /// Scrolling by keyboard, -1 (left) to 1 (right).
+    pub scroll: f32 = 0.0
+    /// Direct camera movement in stage units, for dragging on touch screens.
+    pub drag: f32 = 0.0
+    /// Whether a pointer near the left or right border scrolls the view (mouse yes, touch no).
+    pub edge_scroll: bool = true
+}

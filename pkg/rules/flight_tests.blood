@@ -1,0 +1,108 @@
+namespace rules
+
+// Movement: flyers, walkers, peekers, stuffed pigeons and the general.
+
+test "flyers cross their plane at a steady speed on a gentle wave" {
+    let w = quiet(1)
+    let i = place(mut w, .Near, .Street, .Fly, 640.0, 300.0)
+    w.birds[i].vx = 300.0
+    run(mut w, Input {}, 2.0)
+    let dx = w.birds[i].x - 1600.0
+    assert dx > 599.0 && dx < 601.0
+    assert w.birds[i].y > 270.0 && w.birds[i].y < 330.0
+    assert w.birds[i].cycle > 5.1 && w.birds[i].facing == 1.0
+    w.birds[i].x = 3190.0
+    run(mut w, Input {}, 2.0)
+    assert w.birds.len() == 0
+}
+
+test "new flyers get the speed and height of their plane and beat their wings 2.6 times a second" {
+    let w = quiet(2)
+    spawn_flyer(mut w, .Street, true)
+    spawn_flyer(mut w, .Street, true)
+    spawn_flyer(mut w, .Street, true)
+    assert w.birds.len() == 3
+    for b in w.birds {
+        let speed = b.vx.abs()
+        let lo = fly_lo(b.plane)
+        let hi = fly_hi(b.plane)
+        assert speed >= lo && speed <= hi
+        assert b.y >= band_lo(b.plane) && b.y <= band_hi(b.plane)
+        assert screen_x(b.plane, b.x, w.cam) > 0.0 && screen_x(b.plane, b.x, w.cam) < 1280.0
+    }
+    let c = w.birds[0].cycle
+    run(mut w, Input {}, 1.0)
+    let beats = w.birds[0].cycle - c
+    assert beats > 2.55 && beats < 2.65
+}
+
+test "walkers strut on the ridge, turn at its ends and take off after a while" {
+    let w = quiet(1)
+    let r = RIDGES[7]
+    spawn_walk(mut w, .Street, r)
+    let i = w.birds.len() - 1
+    assert w.birds[i].y == r.top - 30.0 * 1.2
+    assert w.notes[i].span >= 6.0 && w.notes[i].span <= 9.0
+    let speed = w.birds[i].vx.abs()
+    assert speed >= 54.0 && speed <= 90.0
+    w.birds[i].x = r.x1 - 1.0
+    w.birds[i].vx = speed
+    World.step(mut w, Input {}, 0.05)
+    assert w.birds[i].x == r.x1 && w.birds[i].vx < 0.0 && w.birds[i].facing == -1.0
+    w.notes[i].span = 1.0
+    w.birds[i].age = 0.0
+    run(mut w, Input {}, 1.2)
+    assert w.birds[i].pose == .Fly && w.birds[i].rise == 1.0 && w.birds[i].age < 0.3
+    let flying = w.birds[i].vx.abs()
+    assert flying >= 230.0 && flying <= 330.0
+}
+
+test "peekers rise within 0.35 s, look around and sink out of sight" {
+    let w = quiet(1)
+    let p = PERCHES[12]
+    spawn_peek(mut w, .Street, p)
+    let i = w.birds.len() - 1
+    assert w.birds[i].rise == 0.0 && w.birds[i].y == p.top + 60.0 * 1.2
+    assert w.notes[i].span >= 0.9 && w.notes[i].span <= 1.8
+    run(mut w, Input {}, 0.3)
+    assert w.birds[i].rise > 0.8 && w.birds[i].rise < 0.9
+    run(mut w, Input {}, 0.1)
+    assert w.birds[i].rise >= 0.999 && w.birds[i].y == p.top - 22.0 * 1.2
+    run(mut w, Input {}, 2.2)
+    assert w.birds.len() == 0
+}
+
+test "half risen, a peeker's body is between hidden and upright" {
+    let w = quiet(1)
+    let p = PERCHES[12]
+    let i = perch_bird(mut w, .Street, p, 0.5)
+    assert w.birds[i].y == p.top + 19.0 * 1.2
+}
+
+test "a stuffed pigeon tumbles down and leaves the stage" {
+    let w = quiet(1)
+    let i = place(mut w, .Near, .Street, .Fly, 640.0, 300.0)
+    World.step(mut w, shoot(640.0, 300.0), 0.0)
+    assert w.birds[i].vy == -190.0 && w.birds[i].vx == 70.0
+    let spin = w.notes[i].spin
+    assert spin >= 4.0 && spin <= 7.0
+    run(mut w, Input {}, 0.1)
+    assert w.birds[i].y < 295.0 && w.birds[i].tilt > 0.39
+    run(mut w, Input {}, 0.4)
+    assert w.birds[i].y > 300.0 && w.birds[i].tilt > 1.9 && w.birds[i].vy > 280.0
+    run(mut w, Input {}, 1.5)
+    assert w.birds.len() == 0
+}
+
+test "the general sweeps the view for sixteen seconds and then leaves" {
+    let w = quiet(1)
+    spawn_general(mut w)
+    assert tags(w) == ["general"]
+    run(mut w, Input {}, 15.0)
+    assert w.birds.len() == 1
+    let x = w.birds[0].x
+    assert x > w.cam - 5.0 && x < w.cam + 1280.0 + 5.0
+    assert w.birds[0].y > 150.0 && w.birds[0].y < 380.0
+    run(mut w, Input {}, 40.0)
+    assert w.birds.len() == 0
+}

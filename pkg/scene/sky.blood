@@ -1,0 +1,219 @@
+namespace scene
+
+// Dynamic sky, plane compositing with evening transitions and chimney smoke, and horizon air.
+
+/// Paints the full-stage sky gradient, sinking sun, drifting clouds, stars and evening moon.
+pub fn draw_sky(mut l: draw.List, view_w: f32, cam: f32, dusk: f32, clock: f32) {
+    let d: f32 = std.f32.clamp(dusk, 0.0, 1.0)
+    let n_top: u32 = draw.mix(draw.palette.INK, draw.palette.SKY_TOP, 0.28)
+    let n_mid: u32 = draw.mix(draw.palette.PLUM, draw.palette.SKY_TOP, 0.44)
+    let n_low: u32 = draw.mix(draw.palette.PLUM, draw.palette.SKY_MID, 0.26)
+    let top_c: u32 = draw.mix(draw.palette.SKY_TOP, n_top, d)
+    let mid_c: u32 = draw.mix(draw.palette.SKY_MID, n_mid, d)
+    let low_c: u32 = draw.mix(draw.palette.SKY_LOW, n_low, d)
+    l.begin()
+    l.rect(0.0, 0.0, view_w, rules.STAGE_H)
+    l.fill_linear(0.0, 0.0, 0.0, 620.0, [
+        draw.Stop { at: 0.0, color: top_c }
+        draw.Stop { at: 0.52, color: mid_c }
+        draw.Stop { at: 1.0, color: low_c }
+    ])
+    if d > 0.6 {
+        draw_stars_and_moon(mut l, view_w, cam, (d - 0.6) / 0.4, clock, top_c)
+    }
+    if d < 0.92 {
+        draw_low_sun(mut l, view_w, cam, d)
+    }
+    draw_clouds(mut l, view_w, cam, d, clock)
+}
+
+priv fn draw_low_sun(mut l: draw.List, view_w: f32, cam: f32, d: f32) {
+    let fade: f32 = std.f32.clamp(1.0 - d * 1.12, 0.0, 1.0)
+    let sx: f32 = view_w * 0.82 + (900.0 - cam) * 0.08
+    let sy: f32 = 224.0 + d * 168.0
+    l.begin()
+    l.arc(sx, sy, 260.0, 260.0, 0.0, 0.0, std.f32.TAU)
+    l.fill_radial(sx, sy, 12.0, 260.0, [
+        draw.Stop { at: 0.0, color: draw.with_alpha(draw.palette.SUN, 0.52 * fade) }
+        draw.Stop { at: 0.45, color: draw.with_alpha(draw.palette.SKY_LOW, 0.26 * fade) }
+        draw.Stop { at: 1.0, color: draw.with_alpha(draw.palette.SKY_MID, 0.0) }
+    ])
+    let core: u32 = draw.mix(draw.palette.SUN, draw.palette.CRUST, d * 0.55)
+    l.disc(sx, sy, 42.0, draw.with_alpha(core, 0.86 * fade))
+    l.disc(sx, sy, 28.0, draw.with_alpha(draw.palette.CREAM, 0.72 * fade))
+}
+
+priv fn draw_clouds(mut l: draw.List, view_w: f32, cam: f32, d: f32, clock: f32) {
+    let day_top: u32 = draw.mix(draw.palette.CREAM, draw.palette.SKY_LOW, 0.35)
+    let day_bot: u32 = draw.mix(draw.palette.SKY_MID, draw.palette.PLUM, 0.22)
+    let ngt_top: u32 = draw.mix(draw.palette.SLATE, draw.palette.PLUM, 0.45)
+    let ngt_bot: u32 = draw.mix(draw.palette.PLUM, draw.palette.INK, 0.45)
+    let c_top: u32 = draw.with_alpha(draw.mix(day_top, ngt_top, d), 0.34 - d * 0.12)
+    let c_bot: u32 = draw.with_alpha(draw.mix(day_bot, ngt_bot, d), 0.26 - d * 0.08)
+    let span: f32 = view_w + 560.0
+    let shift: f32 = clock * 4.5 - cam * 0.15
+    let i: u32 = 0
+    while i < 5 {
+        let fi: f32 = i.to_f32()
+        let cx: f32 = std.f32.rem_euclid(fi * 370.0 + shift, span) - 280.0
+        let cy: f32 = 86.0 + ((fi * 2.1).sin().abs()) * 118.0
+        let rw: f32 = 128.0 + (i % 3).to_f32() * 38.0
+        let rh: f32 = 24.0 + (i % 2).to_f32() * 8.0
+        l.oval(cx + 8.0, cy + 7.0, rw, rh, 0.0, c_bot)
+        l.oval(cx, cy, rw * 0.92, rh * 0.95, 0.0, c_top)
+        l.oval(cx - rw * 0.34, cy + 4.0, rw * 0.52, rh * 0.72, 0.0, c_top)
+        l.oval(cx + rw * 0.38, cy + 3.0, rw * 0.48, rh * 0.74, 0.0, c_top)
+        i += 1
+    }
+}
+
+priv fn draw_stars_and_moon(mut l: draw.List, view_w: f32, cam: f32, k: f32, clock: f32, sky_c: u32) {
+    let a: f32 = std.f32.clamp(k, 0.0, 1.0)
+    let i: u32 = 0
+    while i < 16 {
+        let fi: f32 = i.to_f32()
+        let sx: f32 = std.f32.rem_euclid(fi * 173.0 + 48.0 - cam * 0.05, view_w)
+        let sy: f32 = 26.0 + ((fi * 3.7).sin().abs()) * 176.0
+        let tw: f32 = 0.45 + 0.35 * (clock * 1.9 + fi * 2.3).sin()
+        let r: f32 = if i % 4 == 0 { 1.7 } else { 1.1 }
+        l.disc(sx, sy, r, draw.with_alpha(draw.palette.CREAM, a * tw * 0.72))
+        i += 1
+    }
+    let mx: f32 = 210.0 - cam * 0.05
+    let my: f32 = 104.0
+    l.disc(mx, my, 34.0, draw.with_alpha(draw.palette.CREAM, a * 0.12))
+    l.disc(mx, my, 17.0, draw.with_alpha(draw.palette.CREAM, a * 0.85))
+    l.disc(mx + 6.5, my - 3.0, 15.5, draw.with_alpha(sky_c, a * 0.96))
+}
+
+/// Draws a cached plane layer, its night darkening, flickering window lights and chimney smoke.
+pub fn draw_plane(
+    mut l: draw.List,
+    plane: rules.Plane,
+    view_w: f32,
+    cam: f32,
+    dusk: f32,
+    clock: f32,
+) {
+    let d: f32 = std.f32.clamp(dusk, 0.0, 1.0)
+    let x: f32 = -cam * plane.parallax()
+    let (day_id, night_id, lights_id, phase): (u32, u32, u32, f32) = match plane {
+        .Far => (LAYER_FAR, NIGHT_FAR, LIGHTS_FAR, 0.0)
+        .Mid => (LAYER_MID, NIGHT_MID, LIGHTS_MID, 1.7)
+        .Near => (LAYER_NEAR, NIGHT_NEAR, LIGHTS_NEAR, 3.3)
+    }
+    l.layer_draw(day_id, x, 0.0)
+    if d > 0.001 {
+        l.save()
+        l.alpha(d)
+        l.layer_draw(night_id, x, 0.0)
+        l.restore()
+    }
+    if d > 0.25 {
+        let rise: f32 = (d - 0.25) / 0.75
+        let flick: f32 = 0.94 + 0.04 * (clock * 5.1 + phase).sin() + 0.02 * (clock * 12.3 + phase).cos()
+        l.save()
+        l.blend(.Screen)
+        l.alpha(std.f32.clamp(rise * flick, 0.0, 1.0))
+        l.layer_draw(lights_id, x, 0.0)
+        l.restore()
+    }
+    draw_plane_smoke(mut l, plane, view_w, cam, d, clock)
+}
+
+priv fn draw_plane_smoke(
+    mut l: draw.List,
+    plane: rules.Plane,
+    view_w: f32,
+    cam: f32,
+    d: f32,
+    clock: f32,
+) {
+    let day_c: u32 = draw.mix(draw.palette.CREAM, draw.palette.SKY_MID, 0.35)
+    let ngt_c: u32 = draw.mix(draw.palette.SLATE, draw.palette.PLUM, 0.45)
+    let col: u32 = draw.mix(day_c, ngt_c, d)
+    let sc: f32 = plane.scale()
+    match plane {
+        .Far => {
+            smoke_plume(mut l, view_w, rules.screen_x(.Far, 2110.0, cam), 322.0, sc, col, clock, 0.4)
+        }
+        .Mid => {
+            smoke_plume(mut l, view_w, rules.screen_x(.Mid, 19.0, cam), 350.0, sc, col, clock, 1.1)
+            smoke_plume(mut l, view_w, rules.screen_x(.Mid, 1856.0, cam), 318.0, sc, col, clock, 2.3)
+            smoke_plume(mut l, view_w, rules.screen_x(.Mid, 2621.0, cam), 324.0, sc, col, clock, 3.7)
+        }
+        .Near => {
+            smoke_plume(mut l, view_w, rules.screen_x(.Near, 19.0, cam), 450.0, sc, col, clock, 0.8)
+            smoke_plume(mut l, view_w, rules.screen_x(.Near, 1260.0, cam), 392.0, sc, col, clock, 2.0)
+            smoke_plume(mut l, view_w, rules.screen_x(.Near, 2555.0, cam), 382.0, sc, col, clock, 3.1)
+            smoke_plume(mut l, view_w, rules.screen_x(.Near, 3091.0, cam), 394.0, sc, col, clock, 4.4)
+        }
+    }
+}
+
+priv fn smoke_plume(
+    mut l: draw.List,
+    view_w: f32,
+    sx: f32,
+    sy: f32,
+    sc: f32,
+    col: u32,
+    clock: f32,
+    seed: f32,
+) {
+    if sx < -90.0 || sx > view_w + 90.0 { return }
+    let i: u32 = 0
+    while i < 4 {
+        let p: f32 = std.f32.fract(clock * 0.22 + seed + i.to_f32() * 0.25)
+        let px: f32 = sx - p * 34.0 * sc + (p * 5.5 + seed).sin() * 6.0 * sc
+        let py: f32 = sy - p * 54.0 * sc
+        let r: f32 = (6.0 + p * 15.0) * sc
+        let a: f32 = (1.0 - p) * (0.14 + p * 0.16)
+        l.oval(px, py, r * 1.18, r * 0.88, 0.0, draw.with_alpha(col, a))
+        i += 1
+    }
+}
+
+/// Paints light horizon haze, a warm stage vignette, and drifting golden dust motes.
+pub fn draw_air(mut l: draw.List, view_w: f32, dusk: f32, clock: f32) {
+    let d: f32 = std.f32.clamp(dusk, 0.0, 1.0)
+    let haze_c: u32 = draw.mix(draw.palette.SKY_LOW, draw.palette.PLUM, d * 0.78)
+    l.begin()
+    l.rect(0.0, 250.0, view_w, 330.0)
+    l.fill_linear(0.0, 250.0, 0.0, 580.0, [
+        draw.Stop { at: 0.0, color: draw.with_alpha(haze_c, 0.0) }
+        draw.Stop { at: 0.52, color: draw.with_alpha(haze_c, 0.12 - d * 0.04) }
+        draw.Stop { at: 1.0, color: draw.with_alpha(haze_c, 0.0) }
+    ])
+    // Soft warm vignette framing the bottom and corners of the stage.
+    let vig_c: u32 = draw.mix(draw.palette.PLUM, draw.palette.INK, 0.35 + d * 0.35)
+    l.begin()
+    l.rect(0.0, 580.0, view_w, 140.0)
+    l.fill_linear(0.0, 580.0, 0.0, 720.0, [
+        draw.Stop { at: 0.0, color: draw.with_alpha(vig_c, 0.0) }
+        draw.Stop { at: 1.0, color: draw.with_alpha(vig_c, 0.28 + d * 0.14) }
+    ])
+    l.begin()
+    l.rect(0.0, 0.0, 110.0, rules.STAGE_H)
+    l.fill_linear(0.0, 0.0, 110.0, 0.0, [
+        draw.Stop { at: 0.0, color: draw.with_alpha(vig_c, 0.16) }
+        draw.Stop { at: 1.0, color: draw.with_alpha(vig_c, 0.0) }
+    ])
+    l.begin()
+    l.rect(view_w - 110.0, 0.0, 110.0, rules.STAGE_H)
+    l.fill_linear(view_w, 0.0, view_w - 110.0, 0.0, [
+        draw.Stop { at: 0.0, color: draw.with_alpha(vig_c, 0.14) }
+        draw.Stop { at: 1.0, color: draw.with_alpha(vig_c, 0.0) }
+    ])
+    // Floating golden dust motes in the warm evening breeze.
+    let mote_c: u32 = draw.mix(draw.palette.SUN, draw.palette.BUTTER, d * 0.5)
+    let i: u32 = 0
+    while i < 10 {
+        let fi: f32 = i.to_f32()
+        let mx: f32 = std.f32.rem_euclid(fi * 167.0 + clock * (7.0 + (i % 3).to_f32() * 2.5), view_w)
+        let my: f32 = 240.0 + ((fi * 2.9).sin().abs()) * 380.0 + (clock * 1.3 + fi).sin() * 14.0
+        let ma: f32 = (0.16 + 0.12 * (clock * 2.2 + fi * 1.7).sin()) * (1.0 - d * 0.35)
+        l.disc(mx, my, 1.8 + (i % 2).to_f32() * 0.8, draw.with_alpha(mote_c, ma))
+        i += 1
+    }
+}

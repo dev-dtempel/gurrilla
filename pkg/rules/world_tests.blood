@@ -1,0 +1,318 @@
+namespace rules
+
+// Shared helpers for the rule tests: a quiet world, a trigger-happy input and event tags.
+
+/// A fresh round without pigeons whose director stays quiet, so a test controls every bird.
+priv fn quiet(seed: u64) -> World {
+    let w: World = World.new(seed, 1280.0)
+    w.birds = []
+    w.notes = []
+    w.spawn_cool = 1.0e9
+    w.courier_in = 1.0e9
+    w.dove_in = 1.0e9
+    w.general_seen = true
+    w.coo_cool = 1.0e9
+    w
+}
+
+/// Pulls the trigger at stage position (`x`, `y`) and does nothing else.
+priv fn shoot(x: f32, y: f32) -> Input {
+    Input { fire: true, aim_x: x, aim_y: y }
+}
+
+/// Short name of every event of the last step, in order.
+priv fn tags(w: World) -> Vec<str> {
+    let t: Vec<str> = []
+    for e in w.events { t.push(tag(e)) }
+    t
+}
+
+priv fn tag(e: Event) -> str {
+    match e {
+        .Shot { .. } => "shot"
+        .DryFire => "dry"
+        .Miss { .. } => "miss"
+        .Hit { .. } => "hit"
+        .CapOff { .. } => "capoff"
+        .DoveHit { .. } => "dove"
+        .ExtraTime { .. } => "extra"
+        .PropHit { .. } => "prop"
+        .ComboUp { .. } => "up"
+        .ComboLost => "lost"
+        .ReloadStart => "reload"
+        .RollLoaded => "roll"
+        .ReloadDone => "done"
+        .Coo { .. } => "coo"
+        .GeneralArrives => "general"
+        .GeneralHurt { .. } => "hurt"
+        .LastSeconds => "warn"
+        .RoundOver => "over"
+    }
+}
+
+/// Stage position carried by an event.
+priv fn pos(e: Event) -> (f32, f32) {
+    if e is .Shot { x, y } { return (x, y) }
+    if e is .Miss { x, y } { return (x, y) }
+    if e is .Hit { x, y, .. } { return (x, y) }
+    if e is .CapOff { x, y, .. } { return (x, y) }
+    if e is .DoveHit { x, y, .. } { return (x, y) }
+    if e is .ExtraTime { x, y, .. } { return (x, y) }
+    if e is .PropHit { x, y, .. } { return (x, y) }
+    if e is .GeneralHurt { x, y, .. } { return (x, y) }
+    if e is .Coo { x } { return (x, 0.0) }
+    (0.0, 0.0)
+}
+
+/// Pigeon size carried by `Hit`, `CapOff` and `DoveHit`.
+priv fn size_of(e: Event) -> f32 {
+    if e is .Hit { size, .. } { return size }
+    if e is .CapOff { size, .. } { return size }
+    if e is .DoveHit { size, .. } { return size }
+    0.0
+}
+
+/// The prop a `PropHit` refers to.
+priv fn prop_of(e: Event) -> PropKind {
+    if e is .PropHit { kind, .. } { return kind }
+    .Clock
+}
+
+/// Runs `seconds` of frames of 0.05 s with the same input.
+priv fn run(mut w: World, input: Input, seconds: f32) {
+    let frames = (seconds / 0.05 + 0.5).to_u64()
+    for _ in 0..frames { World.step(mut w, input, 0.05) }
+}
+
+/// Puts a pigeon with its body at stage position (`sx`, `sy`) and returns its index.
+priv fn place(mut w: World, plane: Plane, kind: Kind, pose: Pose, sx: f32, sy: f32) -> u64 {
+    let x = sx + w.cam * plane.parallax()
+    add_bird(mut w, kind, plane, pose, x, sy, 100.0)
+}
+
+test "a fresh round starts centred with a full bag and four pigeons in view" {
+    let w: World = World.new(7, 1280.0)
+    assert w.cam == (WORLD_W - 1280.0) * 0.5
+    assert w.props.len() == 4 && w.rolls == BAG && w.time_left == ROUND_S
+    assert w.level == 1 && w.score == 0 && w.over == false && w.accuracy() == 0.0
+    assert w.birds.len() == 4 && in_view(w) == 4
+    for b in w.birds { assert b.id >= 1 && b.id <= 4 && b.look <= 3 }
+}
+
+test "step clamps dt to 0.05 s and keeps only the last events" {
+    let w = quiet(1)
+    World.step(mut w, Input { fire: true }, 1.0)
+    assert w.elapsed == 0.05 && w.time_left == ROUND_S - 0.05
+    assert tags(w).len() == 2
+    World.step(mut w, Input {}, 0.0)
+    assert w.events.len() == 0 && w.elapsed == 0.05
+    World.step(mut w, Input {}, -3.0)
+    assert w.elapsed == 0.05
+}
+
+test "scroll moves the camera at a thousand units a second once it has ramped up" {
+    let w = quiet(1)
+    run(mut w, Input { scroll: -1.0 }, 4.0)
+    assert w.cam == 0.0
+    run(mut w, Input { scroll: 1.0 }, 1.0)
+    let ramped = w.cam
+    assert ramped > 800.0 && ramped < 1000.0
+    run(mut w, Input { scroll: 1.0 }, 0.2)
+    let steady = w.cam - ramped
+    assert steady > 195.0 && steady < 205.0
+    run(mut w, Input { scroll: 1.0 }, 5.0)
+    assert w.cam == WORLD_W - 1280.0
+    run(mut w, Input { scroll: -1.0 }, 10.0)
+    assert w.cam == 0.0
+}
+
+test "a pointer at the border scrolls quadratically and only when edge scrolling is on" {
+    let w = quiet(1)
+    let edge = Input { aim_x: 65.0 }
+    run(mut w, edge, 1.0)
+    let after_one = w.cam
+    run(mut w, edge, 0.2)
+    let steady = after_one - w.cam
+    assert steady > 48.0 && steady < 52.0
+    let far = Input { aim_x: 640.0 }
+    run(mut w, far, 1.0)
+    let still = w.cam
+    run(mut w, far, 1.0)
+    assert std.f32.abs(w.cam - still) < 0.001
+    let touch = Input { aim_x: 5.0, edge_scroll: false }
+    run(mut w, touch, 1.0)
+    assert std.f32.abs(w.cam - still) < 0.001
+}
+
+test "drag moves the camera directly and a wider view clamps it" {
+    let w = quiet(1)
+    World.step(mut w, Input { drag: 123.5 }, 0.05)
+    assert w.cam == 1083.5
+    run(mut w, Input { scroll: 1.0 }, 6.0)
+    assert w.cam == WORLD_W - 1280.0
+    World.step(mut w, Input { view_w: MAX_VIEW_W }, 0.0)
+    assert w.cam == WORLD_W - MAX_VIEW_W
+    World.step(mut w, Input { view_w: 4000.0 }, 0.0)
+    assert w.cam == 0.0
+}
+
+test "slow motion runs pigeons at two fifths and the clock at half speed" {
+    let w = quiet(1)
+    let i = place(mut w, .Near, .Street, .Fly, 640.0, 300.0)
+    w.slow = 1.0
+    run(mut w, Input {}, 1.0)
+    let slowed = w.birds[i].x - 1600.0
+    assert slowed > 39.0 && slowed < 41.0
+    assert std.f32.abs(w.time_left - (ROUND_S - 0.5)) < 0.001 && std.f32.abs(w.elapsed - 1.0) < 0.001
+    run(mut w, Input {}, 1.0)
+    let normal = w.birds[i].x - 1600.0 - slowed
+    assert std.f32.abs(normal - 100.0) < 0.01
+    assert std.f32.abs(w.time_left - (ROUND_S - 1.5)) < 0.001
+}
+
+test "free rolls and slow motion count down in real time" {
+    let w = quiet(1)
+    w.free = 0.3
+    w.slow = 0.3
+    run(mut w, Input {}, 0.2)
+    assert w.free > 0.09 && w.free < 0.11 && w.slow > 0.09 && w.slow < 0.11
+    run(mut w, Input {}, 0.2)
+    assert w.free == 0.0 && w.slow == 0.0
+}
+
+test "reload fills the bag one roll per 0.16 s and reports each step" {
+    let w = quiet(1)
+    w.rolls = 5
+    World.step(mut w, Input { reload: true }, 0.05)
+    assert tags(w) == ["reload"]
+    assert w.reloading == true && w.reload_progress > 0.3 && w.reload_progress < 0.4
+    World.step(mut w, Input {}, 0.05)
+    assert tags(w).len() == 0
+    World.step(mut w, Input {}, 0.05)
+    assert tags(w).len() == 0 && w.reload_progress > 0.9
+    World.step(mut w, Input {}, 0.05)
+    assert tags(w) == ["roll"] && w.rolls == 6 && w.reload_progress > 0.24 && w.reload_progress < 0.26
+    run(mut w, Input {}, 0.15)
+    assert tags(w) == ["roll", "done"] && w.rolls == BAG
+    assert w.reloading == false && w.reload_progress == 0.0
+}
+
+test "reload with a full bag does nothing and a running reload is not restarted" {
+    let w = quiet(1)
+    World.step(mut w, Input { reload: true }, 0.05)
+    assert w.events.len() == 0 && w.reloading == false
+    w.rolls = 2
+    World.step(mut w, Input { reload: true }, 0.05)
+    let progress = w.reload_progress
+    World.step(mut w, Input { reload: true }, 0.0)
+    assert tags(w).len() == 0 && w.reload_progress == progress
+}
+
+test "the clock warns once below ten seconds and ends the round once at zero" {
+    let w = quiet(1)
+    w.time_left = 9.99
+    World.step(mut w, Input {}, 0.0)
+    assert tags(w) == ["warn"]
+    w.time_left = 15.0
+    w.time_left = 9.0
+    World.step(mut w, Input {}, 0.0)
+    assert tags(w).len() == 0
+    w.time_left = 0.01
+    World.step(mut w, Input {}, 0.05)
+    assert tags(w) == ["over"] && w.over == true && w.time_left == 0.0
+    w.rolls = 3
+    World.step(mut w, Input { fire: true, reload: true }, 0.05)
+    assert w.events.len() == 0 && w.shots == 0 && w.reloading == false
+}
+
+test "after the round pigeons keep moving" {
+    let w = quiet(1)
+    let i = place(mut w, .Near, .Street, .Fly, 640.0, 300.0)
+    w.over = true
+    let before = w.birds[i].x
+    run(mut w, Input {}, 1.0)
+    assert w.birds[i].x > before + 90.0
+}
+
+test "accuracy is hits over shots and zero before the first shot" {
+    let w = quiet(1)
+    assert w.accuracy() == 0.0
+    w.shots = 4
+    w.hits = 3
+    assert w.accuracy() == 0.75
+}
+
+// Scripted rounds ------------------------------------------------------------------------------
+
+priv fn script(mut r: std.rand.Rng, w: World) -> Input {
+    let aim = aim_at(mut r, w)
+    let scroll = if r.unit_f32() < 0.15 { r.range_f32(-1.0, 1.0) } else { 0.0 }
+    let drag = if r.unit_f32() < 0.03 { r.range_f32(-40.0, 40.0) } else { 0.0 }
+    Input {
+        fire: r.unit_f32() < 0.12,
+        reload: r.unit_f32() < 0.02,
+        aim_x: aim.0,
+        aim_y: aim.1,
+        scroll: scroll,
+        drag: drag,
+        edge_scroll: r.unit_f32() < 0.8,
+    }
+}
+
+/// Half of the shots go at a pigeon in view, the others anywhere on the stage.
+priv fn aim_at(mut r: std.rand.Rng, w: World) -> (f32, f32) {
+    let plain = (r.range_f32(0.0, 1280.0), r.range_f32(40.0, 600.0))
+    if w.birds.len() == 0 || r.unit_f32() >= 0.5 { return plain }
+    let b = w.birds[r.below(w.birds.len())]
+    let sx = screen_x(b.plane, b.x, w.cam)
+    (sx + r.range_f32(-10.0, 10.0), b.y + r.range_f32(-10.0, 10.0))
+}
+
+priv fn check_round(w: World) {
+    assert w.level >= 1 && w.level <= 5 && w.streak <= 3
+    assert w.rolls <= BAG
+    assert w.cam >= 0.0 && w.cam <= WORLD_W - 1280.0
+    assert w.birds.len() <= 26
+    for b in w.birds {
+        assert std.f32.is_finite(b.x) && std.f32.is_finite(b.y) && std.f32.is_finite(b.tilt)
+    }
+    for i in 0..w.birds.len() {
+        let a = w.birds[i]
+        if a.pose != .Peek { continue }
+        for j in 0..w.birds.len() {
+            let b = w.birds[j]
+            if j != i && b.pose == .Peek && b.plane == a.plane { assert b.x != a.x }
+        }
+    }
+}
+
+/// Plays sixty seconds with scripted input and checks the rules hold after every frame.
+priv fn play(seed: u64) -> World {
+    let r = std.rand.seeded(seed ^ 0x51ed270b)
+    let w: World = World.new(seed, 1280.0)
+    let seen_sum: f32 = 0.0
+    let frames: u64 = 0
+    while frames < 3600 {
+        let input = script(mut r, w)
+        World.step(mut w, input, 1.0 / 60.0)
+        check_round(w)
+        seen_sum += in_view(w).to_f32()
+        frames += 1
+    }
+    assert seen_sum / 3600.0 >= 3.0
+    w
+}
+
+test "sixty scripted seconds play out the same way twice" (seed: u64) {
+    let a = play(seed)
+    let b = play(seed)
+    assert a.score == b.score && a.level == b.level && a.fed == b.fed && a.hits == b.hits
+    assert a.cam == b.cam && a.birds.len() == b.birds.len() && a.shots == b.shots
+    assert a.shots > 100 && a.score > 0
+}
+
+test "sixty scripted seconds keep pigeons in view and below the cap" {
+    let w = play(11)
+    assert w.birds.len() <= 26 && w.birds.len() >= 3
+    assert w.over == false && w.time_left > 0.0
+}

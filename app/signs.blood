@@ -1,0 +1,86 @@
+namespace gurrilla
+
+// Everything that can be pressed is a sign. Signs are enamel plates that swing when a roll hits
+// them; the small ones of the heads-up display react at once.
+
+@derive(Copy, Eq, Show)
+pub enum Act {
+    Start
+    Mute
+    Pause
+    Reload
+    Resume
+    Quit
+    Again
+    Done
+    Erase
+}
+
+pub struct Sign {
+    pub act: Act
+    /// Centre and size in stage units.
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+    /// Empty for places that draw themselves, like the bag of rolls.
+    pub label: str
+    pub size: f32
+}
+
+pub fn Sign.covers(s: Sign, x: f32, y: f32) -> bool {
+    std.f32.abs(x - s.x) <= s.w * 0.5 && std.f32.abs(y - s.y) <= s.h * 0.5
+}
+
+/// The signs on the current screen.
+pub fn App.signs(a: App) -> Vec<Sign> {
+    let mid: f32 = a.view_w * 0.5
+    let sound: str = if a.board.muted { "TON AUS" } else { "TON AN" }
+    match a.screen {
+        .Title => [
+            Sign { act: .Start, x: mid, y: 330.0, w: 256.0, h: 116.0, label: "LOS!", size: 54.0 },
+            Sign { act: .Mute, x: mid, y: 436.0, w: 176.0, h: 54.0, label: sound, size: 20.0 },
+        ]
+        .Round => [
+            Sign { act: .Pause, x: a.view_w - 44.0, y: 44.0, w: 64.0, h: 64.0, label: "", size: 0.0 },
+            Sign { act: .Reload, x: a.view_w - 118.0, y: 660.0, w: 236.0, h: 130.0, label: "", size: 0.0 },
+        ]
+        .Pause => [
+            Sign { act: .Resume, x: mid, y: 330.0, w: 300.0, h: 100.0, label: "WEITER", size: 42.0 },
+            Sign { act: .Mute, x: mid - 104.0, y: 440.0, w: 196.0, h: 60.0, label: sound, size: 20.0 },
+            Sign { act: .Quit, x: mid + 104.0, y: 440.0, w: 196.0, h: 60.0, label: "AUFHÖREN", size: 20.0 },
+        ]
+        .Name => [
+            Sign { act: .Done, x: mid + 90.0, y: 508.0, w: 210.0, h: 78.0, label: "FERTIG", size: 30.0 },
+            Sign { act: .Erase, x: mid - 116.0, y: 508.0, w: 176.0, h: 62.0, label: "LÖSCHEN", size: 20.0 },
+        ]
+        .Result => [
+            Sign { act: .Again, x: mid - 100.0, y: 596.0, w: 268.0, h: 88.0, label: "NOCHMAL!", size: 34.0 },
+            Sign { act: .Quit, x: mid + 146.0, y: 596.0, w: 192.0, h: 66.0, label: "ZUM START", size: 20.0 },
+        ]
+    }
+}
+
+/// Paints an enamel sign. `swing` tilts it about its upper edge, `hot` marks the one under the
+/// pointer.
+pub fn Sign.draw(s: Sign, mut l: draw.List, swing: f32, hot: bool) {
+    if s.label.is_empty() { return }
+    let w: f32 = s.w
+    let h: f32 = s.h
+    l.save()
+    l.translate(s.x, s.y - h * 0.5)
+    l.rotate(swing)
+    if hot { l.scale(1.04, 1.04) }
+    l.panel(-w * 0.5 - 5.0, 2.0, w + 10.0, h + 8.0, 18.0, draw.with_alpha(draw.palette.INK, 0.45))
+    l.panel(-w * 0.5 - 5.0, -5.0, w + 10.0, h + 10.0, 17.0, draw.palette.INK)
+    l.panel(-w * 0.5, 0.0, w, h, 13.0, if hot { draw.palette.BUTTER } else { draw.palette.CREAM })
+    l.begin()
+    l.round_rect(-w * 0.5 + 6.0, 6.0, w - 12.0, h - 12.0, 8.0)
+    l.stroke(draw.palette.TOMATO, 3.0)
+    for side in [-1.0f32, 1.0] {
+        l.disc(side * (w * 0.5 - 15.0), 15.0, 3.0, draw.palette.CRUST_DARK)
+        l.disc(side * (w * 0.5 - 15.0), h - 15.0, 3.0, draw.palette.CRUST_DARK)
+    }
+    letter.write(mut l, s.label, 0.0, h * 0.5 + s.size * 0.5, s.size, s.size * 0.17, draw.palette.INK, .Center)
+    l.restore()
+}

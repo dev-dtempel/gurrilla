@@ -1,0 +1,6 @@
+Package {
+    name: "flock"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "draw" }, Dep { name: "letter" }, Dep { name: "rules" }]
+}

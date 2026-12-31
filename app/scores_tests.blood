@@ -1,0 +1,66 @@
+namespace gurrilla
+
+test "the board keeps the five best rounds in order" {
+    let b: Board = Board.new()
+    for points in [300u32, 100, 500, 200, 400, 600] { b.enter(points, "P$points") }
+    assert b.rows.len() == 5
+    assert b.rows[0].points == 600 && b.rows[0].name == "P600"
+    assert b.rows[4].points == 200
+    assert b.place(700) is .Some(0)
+    assert b.place(200) is .None
+    assert b.place(201) is .Some(4)
+}
+
+test "a round without points never makes the board" {
+    let b: Board = Board.new()
+    assert b.place(0) is .None
+    b.enter(0, "NULL")
+    assert b.rows.is_empty()
+}
+
+test "equal scores keep the earlier one on top" {
+    let b: Board = Board.new()
+    b.enter(100, "FRÜH")
+    b.enter(100, "SPÄT")
+    assert b.rows[0].name == "FRÜH" && b.rows[1].name == "SPÄT"
+}
+
+test "typing capitalises, refuses odd characters and stops at the limit" {
+    let b: Board = Board.new()
+    for c in " tö<m\u{1f426}ß 1".chars() { b.type_in(c) }
+    assert b.name == "TÖMß 1"
+    for _ in 0..20 { b.type_in('x') }
+    assert b.name == "TÖMß 1XXXX"
+    for _ in 0..7 { b.erase() }
+    assert b.name == "TÖM"
+    for _ in 0..5 { b.erase() }
+    assert b.name.is_empty()
+}
+
+test "names are tidied before they reach the board" {
+    assert tidy("") == "ANONYM"
+    assert tidy("   ") == "ANONYM"
+    assert tidy("  jörg <b>") == "JÖRG B"
+    assert tidy("abcdefghijklmnop") == "ABCDEFGHIJ"
+}
+
+test "saving and loading brings everything back" {
+    let b: Board = Board.new()
+    b.enter(1230, "TOM")
+    b.enter(80, "ÄNNE K.")
+    b.name = "TOM"
+    b.muted = true
+    let c: Board = Board.new()
+    c.load(b.save_text())
+    assert c.save_text() == b.save_text()
+    assert c.muted && c.name == "TOM"
+    assert c.rows.len() == 2 && c.rows[1].name == "ÄNNE K."
+}
+
+test "damaged saves are skipped line by line" {
+    let b: Board = Board.new()
+    b.load("nonsense\nscore\nscore x TOM\nscore 99999999999999999999 BIG\nscore 88888888 HUGE\nscore 50 OK\nname \nmuted 7")
+    assert b.rows.len() == 1 && b.rows[0].name == "OK"
+    assert !b.muted
+    assert b.name == "ANONYM"
+}

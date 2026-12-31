@@ -1,0 +1,221 @@
+namespace rules
+
+// The whole round: the pigeons, the props, the camera, the bag of rolls and the clock. `step`
+// advances it by one frame. Everything random comes from the seeded stream in `rng`, so the same
+// seed and the same inputs always play the same round.
+
+priv const CAM_TAU: f32 = 0.08
+priv const EDGE: f32 = 130.0
+priv const SCROLL_SPEED: f32 = 1000.0
+priv const RELOAD_S: f32 = 0.16
+priv const SLOW_FACTOR: f32 = 0.4
+priv const CLOCK_FACTOR: f32 = 0.5
+priv const WARN_AT: f32 = 10.0
+priv const GENERAL_AT: f32 = 24.0
+priv const MAX_DT: f32 = 0.05
+
+/// What the rules remember about a pigeon besides its drawing: where it struts or hides, how
+/// long it stays and the shape of its flight path. Lines up with `World.birds` by index.
+@derive(Copy)
+priv struct Note {
+    /// The ends of a walker's ridge; a peeker keeps the x of its perch in both.
+    x0: f32
+    x1: f32
+    /// The rooftop a walker struts on or a peeker hides behind.
+    top: f32
+    /// Seconds a walker struts or a peeker stays up before it leaves.
+    span: f32
+    /// Radians per second the body spins while tumbling, signed.
+    spin: f32
+    /// Amplitude and angular speed of a flyer's sine path, and the phase reached so far.
+    amp: f32
+    freq: f32
+    phase: f32
+    /// Set once the pigeon has been inside the view; it coos at most once.
+    seen: bool
+}
+
+pub struct World {
+    pub birds: Vec<Bird>
+    pub props: Vec<Prop>
+    /// What happened during the last step.
+    pub events: Vec<Event>
+    /// Left edge of the view on the near plane.
+    pub cam: f32
+    pub score: u32
+    /// Multiplier, 1 to 5.
+    pub level: u32
+    /// Hits towards the next level, 0 to 3.
+    pub streak: u32
+    pub best_level: u32
+    /// Rolls left, 0 to `BAG`.
+    pub rolls: u32
+    pub reloading: bool
+    /// Progress of the roll being loaded, 0 to 1.
+    pub reload_progress: f32
+    pub time_left: f32
+    /// Seconds played at real speed, slow motion not counted slower.
+    pub elapsed: f32
+    /// Seconds of slow motion left.
+    pub slow: f32
+    /// Seconds of free rolls left.
+    pub free: f32
+    pub shots: u32
+    pub hits: u32
+    /// Pigeons stuffed with a roll; the dove does not count.
+    pub fed: u32
+    pub over: bool
+    priv rng: std.rand.Rng
+    priv view_w: f32
+    priv cam_vel: f32
+    priv next_id: u32
+    /// Lines up with `birds` by index.
+    priv notes: Vec<Note>
+    priv courier_in: f32
+    priv dove_in: f32
+    priv general_seen: bool
+    priv last_seconds: bool
+    priv coo_cool: f32
+    priv spawn_cool: f32
+}
+
+/// A fresh round with the camera centred and four pigeons already in view.
+pub fn World.new(seed: u64, view_w: f32) -> World {
+    let w: World = World {
+        birds: [],
+        props: [],
+        events: [],
+        cam: std.f32.max(0.0, (WORLD_W - view_w) * 0.5),
+        score: 0,
+        level: 1,
+        streak: 0,
+        best_level: 1,
+        rolls: BAG,
+        reloading: false,
+        reload_progress: 0.0,
+        time_left: ROUND_S,
+        elapsed: 0.0,
+        slow: 0.0,
+        free: 0.0,
+        shots: 0,
+        hits: 0,
+        fed: 0,
+        over: false,
+        rng: std.rand.seeded(seed),
+        view_w: view_w,
+        cam_vel: 0.0,
+        next_id: 1,
+        notes: [],
+        courier_in: 0.0,
+        dove_in: 0.0,
+        general_seen: false,
+        last_seconds: false,
+        coo_cool: 0.0,
+        spawn_cool: 0.0,
+    }
+    for p in PROPS { w.props.push(p) }
+    let r = w.rng.range_f32(15.0, 21.0)
+    w.courier_in = r
+    let d = w.rng.range_f32(9.0, 13.0)
+    w.dove_in = d
+    opening(mut w)
+    w
+}
+
+/// Advances the round by `dt` seconds (clamped to 0..0.05) and applies the player's input.
+pub fn World.step(mut w: World, input: Input, dt: f32) {
+    w.events.clear()
+    let d = std.f32.clamp(dt, 0.0, MAX_DT)
+    update_camera(mut w, input, d)
+    let slowed = w.slow > 0.0
+    let bird_dt = if slowed { d * SLOW_FACTOR } else { d }
+    let clock_dt = if slowed { d * CLOCK_FACTOR } else { d }
+    w.elapsed += d
+    update_clock(mut w, clock_dt)
+    if !w.over {
+        if input.reload { start_reload(mut w) }
+        fire(mut w, input)
+    }
+    update_reload(mut w, d)
+    w.slow = std.f32.max(0.0, w.slow - d)
+    w.free = std.f32.max(0.0, w.free - d)
+    w.coo_cool = std.f32.max(0.0, w.coo_cool - d)
+    director(mut w, bird_dt)
+    move_birds(mut w, bird_dt)
+    for p in mut w.props { p.since += d }
+}
+
+/// Hits divided by shots; 0 without shots.
+pub fn World.accuracy(w: World) -> f32 {
+    if w.shots == 0 { return 0.0 }
+    w.hits.to_f32() / w.shots.to_f32()
+}
+
+// Camera ---------------------------------------------------------------------------------------
+
+priv fn update_camera(mut w: World, input: Input, d: f32) {
+    w.view_w = input.view_w
+    let want = input.scroll * SCROLL_SPEED + edge_speed(input, w.view_w)
+    let k = 1.0 - std.f32.exp(-d / CAM_TAU)
+    w.cam_vel += (want - w.cam_vel) * k
+    w.cam += w.cam_vel * d + input.drag
+    clamp_cam(mut w)
+}
+
+/// Speed a pointer within `EDGE` units of a border adds: quadratic from 0 to `SCROLL_SPEED`.
+priv fn edge_speed(input: Input, view_w: f32) -> f32 {
+    if !input.edge_scroll { return 0.0 }
+    let left = std.f32.clamp((EDGE - input.aim_x) / EDGE, 0.0, 1.0)
+    if left > 0.0 { return -SCROLL_SPEED * left * left }
+    let right = std.f32.clamp((input.aim_x - (view_w - EDGE)) / EDGE, 0.0, 1.0)
+    if right > 0.0 { return SCROLL_SPEED * right * right }
+    0.0
+}
+
+priv fn clamp_cam(mut w: World) {
+    let limit = std.f32.max(0.0, WORLD_W - w.view_w)
+    w.cam = std.f32.clamp(w.cam, 0.0, limit)
+}
+
+// Clock ----------------------------------------------------------------------------------------
+
+priv fn update_clock(mut w: World, clock_dt: f32) {
+    if w.over { return }
+    w.time_left -= clock_dt
+    if w.time_left < WARN_AT && !w.last_seconds {
+        w.last_seconds = true
+        w.events.push(.LastSeconds)
+    }
+    if w.time_left < GENERAL_AT && !w.general_seen {
+        w.general_seen = true
+        spawn_general(mut w)
+    }
+    if w.time_left <= 0.0 {
+        w.time_left = 0.0
+        w.over = true
+        w.events.push(.RoundOver)
+    }
+}
+
+// Reload ---------------------------------------------------------------------------------------
+
+/// Starts filling the bag unless it is full or a reload is already running.
+priv fn start_reload(mut w: World) {
+    if w.over || w.reloading || w.rolls >= BAG { return }
+    w.reloading = true
+    w.reload_progress = 0.0
+    w.events.push(.ReloadStart)
+}
+
+priv fn update_reload(mut w: World, d: f32) {
+    if !w.reloading { return }
+    w.reload_progress += d / RELOAD_S
+    if w.reload_progress < 1.0 { return }
+    w.reload_progress -= 1.0
+    w.rolls += 1
+    w.events.push(.RollLoaded)
+    if w.rolls < BAG { return }
+    w.reloading = false
+    w.reload_progress = 0.0
+    w.events.push(.ReloadDone)
+}

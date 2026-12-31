@@ -1,0 +1,8 @@
+namespace preview
+
+/// Writes a display list to the file named by the first argument, for `render.mjs`.
+pub fn save(l: draw.List) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, NotFound } {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(l.words.len() * 4)
+    for w in l.words { out.push_u32_le(w) }
+    std.sys.Fs.write(std.os.args().get(0)?, std.bytes.Bytes.into_vec(move out))?
+}

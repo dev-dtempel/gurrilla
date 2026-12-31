@@ -1,0 +1,10 @@
+{
+  "name": "gurrilla",
+  "private": true,
+  "description": "Nothing to install: this file only tells Node.js that web/ holds ES modules.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "node --test web/tests/*.test.mjs"
+  }
+}

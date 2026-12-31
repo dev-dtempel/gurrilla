@@ -1,0 +1,77 @@
+namespace flock
+
+/// The bakery's brass oven-pipe cannon. Its pivot sits just below the stage.
+pub fn draw_cannon(mut l: draw.List, view_w: f32, aim_x: f32, aim_y: f32, recoil: f32, free: bool) {
+    let pivot: f32 = view_w * 0.5
+    let angle: f32 = std.f32.atan2(aim_y - 742.0, aim_x - pivot)
+    l.save()
+    l.translate(pivot, 742.0)
+    if free {
+        l.disc(0.0, 4.0, 68.0, draw.with_alpha(draw.palette.TOMATO, 0.12))
+        l.disc(0.0, 0.0, 48.0, draw.with_alpha(draw.palette.CRUST, 0.2))
+    }
+    cannon_mount(mut l, free)
+    l.save()
+    l.rotate(angle + std.f32.HALF_PI)
+    l.translate(0.0, std.f32.clamp(recoil, 0.0, 1.0) * 24.0)
+    cannon_barrel(mut l, free)
+    l.restore()
+    rolling_pin(mut l)
+    l.restore()
+}
+
+priv fn cannon_mount(mut l: draw.List, free: bool) {
+    let brass: u32 = if free { draw.palette.CRUST } else { draw.mix(draw.palette.CRUST, draw.palette.BUTTER, 0.25) }
+    ink_shape(mut l, [-42.0, 39.0, -31.0, 2.0, 31.0, 2.0, 42.0, 39.0], draw.palette.TIMBER)
+    l.begin()
+    l.round_rect(-48.0, 25.0, 96.0, 25.0, 8.0)
+    ink_fill(mut l, brass)
+    l.segment(-35.0, 33.0, 35.0, 33.0, draw.palette.BUTTER, 3.0)
+    l.disc(-30.0, 37.0, 3.0, draw.palette.INK)
+    l.disc(30.0, 37.0, 3.0, draw.palette.INK)
+}
+
+priv fn cannon_barrel(mut l: draw.List, free: bool) {
+    let brass: u32 = if free { draw.mix(draw.palette.CRUST, draw.palette.TOMATO, 0.35) } else { draw.palette.CRUST }
+    l.begin()
+    l.move_to(-20.0, 16.0)
+    l.line_to(-14.0, -140.0)
+    l.quad_to(0.0, -148.0, 14.0, -140.0)
+    l.line_to(20.0, 16.0)
+    l.close()
+    ink_fill(mut l, brass)
+    l.begin()
+    l.move_to(-10.0, 5.0)
+    l.line_to(-7.0, -130.0)
+    l.line_to(0.0, -134.0)
+    l.line_to(-2.0, 7.0)
+    l.close()
+    l.fill(draw.palette.BUTTER)
+    barrel_band(mut l, -105.0, free)
+    barrel_band(mut l, -40.0, free)
+    ink_oval(mut l, 0.0, -141.0, 18.0, 7.0, 0.0, draw.palette.CRUST_DARK)
+    l.oval(0.0, -142.0, 11.0, 3.5, 0.0, draw.palette.INK)
+    if free { l.oval(0.0, -142.0, 7.0, 2.3, 0.0, draw.palette.BUTTER) }
+    l.disc(-12.0, -74.0, 3.0, draw.with_alpha(draw.palette.CREAM, 0.75))
+    l.disc(10.0, -111.0, 2.2, draw.with_alpha(draw.palette.CREAM, 0.7))
+    l.disc(13.0, -70.0, 1.5, draw.palette.CREAM)
+}
+
+priv fn barrel_band(mut l: draw.List, y: f32, free: bool) {
+    let color: u32 = if free { draw.palette.BUTTER } else { draw.palette.CRUST_DARK }
+    l.begin()
+    l.round_rect(-18.0, y - 5.0, 36.0, 10.0, 3.0)
+    ink_fill(mut l, color)
+    l.segment(-12.0, y - 2.0, 12.0, y - 2.0, draw.palette.BUTTER, 1.5)
+}
+
+priv fn rolling_pin(mut l: draw.List) {
+    l.segment(-70.0, 7.0, 70.0, 7.0, draw.palette.INK, 13.0)
+    l.segment(-70.0, 7.0, 70.0, 7.0, draw.palette.CRUST_DARK, 7.0)
+    l.begin()
+    l.round_rect(-54.0, -4.0, 108.0, 23.0, 11.0)
+    ink_fill(mut l, draw.palette.TIMBER)
+    l.segment(-39.0, 1.0, 35.0, 1.0, draw.mix(draw.palette.TIMBER, draw.palette.CREAM, 0.35), 3.0)
+    l.disc(-38.0, 8.0, 3.0, draw.palette.CRUST)
+    l.disc(38.0, 8.0, 3.0, draw.palette.CRUST)
+}

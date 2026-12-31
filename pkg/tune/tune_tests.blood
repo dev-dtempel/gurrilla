@@ -1,0 +1,61 @@
+namespace tune
+
+test "melody text gives pitches, lengths and rests" {
+    let notes: Vec<Note> = read("a4:2 -:1 c#5:12 g3")
+    assert notes.len() == 4
+    assert notes[0].pitch == 69.0 && notes[0].at == 0.0 && notes[0].length == 1.0
+    assert notes[1].pitch == 0.0 && notes[1].at == 1.0
+    assert notes[2].pitch == 73.0 && notes[2].at == 1.5 && notes[2].length == 6.0
+    assert notes[3].pitch == 55.0 && notes[3].length == 0.0
+}
+
+test "melody, reply and harmony of a piece have the same length" {
+    for p in [waltz(), polka()] {
+        let bars: u64 = read(p.harmony).len() / 5
+        let beats: f32 = (bars * p.beats_per_bar).to_f32()
+        assert bars == 16
+        assert read(p.harmony).len() % 5 == 0
+        assert beats_of(p.melody) == beats
+        assert beats_of(p.reply) == beats
+    }
+}
+
+test "render asks for room and then fills it" {
+    let none: Vec<f32> = []
+    for part in 0..2 {
+        let n: u64 = render(part.to_u32(), mut none)
+        assert n > 20 * 32000 && n < 40 * 32000
+        let out: Vec<f32> = Vec.filled(n + 10, 9.0)
+        assert render(part.to_u32(), mut out) == n
+        assert out[n] == 9.0
+        let top: f32 = 0.0
+        let sum: f32 = 0.0
+        for i in 0..n {
+            top = std.f32.max(top, std.f32.abs(out[i]))
+            sum += out[i] * out[i]
+        }
+        assert top > 0.79 && top < 0.81
+        assert std.f32.sqrt(sum / n.to_f32()) > 0.08
+    }
+}
+
+test "a loop has no click where its end meets its start" {
+    let none: Vec<f32> = []
+    let out: Vec<f32> = Vec.filled(render(1, mut none), 0.0)
+    let n: u64 = render(1, mut out)
+    assert std.f32.abs(out[0] - out[n - 1]) < 0.1
+}
+
+test "tones sit at their pitch and silence stays silent" {
+    assert std.f32.abs(hertz(69.0) - 440.0) < 0.01
+    assert std.f32.abs(hertz(57.0) - 220.0) < 0.01
+    let out: Vec<f32> = Vec.filled(64, 0.0)
+    play(mut out, wave([1.0]), TUBA, 0.0, 1.0, 0.0)
+    for v in out { assert v == 0.0 }
+}
+
+priv fn beats_of(text: str) -> f32 {
+    let beats: f32 = 0.0
+    for note in read(text) { beats += note.length }
+    beats
+}

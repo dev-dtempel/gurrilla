@@ -1,0 +1,21 @@
+# Blood
+.blood/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+
+# Build output; dist/index.html is kept so that everyone can play without building
+/dist/*
+!/dist/index.html
+*.wasm
+
+# HyperFrames cache (the sounds the game ships live in sfx/)
+.media/
+node_modules/
+
+# Browser test leftovers
+.playwright-mcp/

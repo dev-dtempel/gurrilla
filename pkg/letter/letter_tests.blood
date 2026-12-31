@@ -1,0 +1,67 @@
+namespace letter
+
+priv const USED: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜß0123456789 .,:!?-–+×%/()'"
+
+test "numbers read signs and fractions" {
+    let r: Reader = Reader { path: "M -1.25 10 L 0.5 3", at: 0 }
+    assert r.next_op() is .Some('M')
+    assert (r.number() + 1.25).abs() < 0.0001
+    assert r.number() == 10.0
+    assert r.next_op() is .Some('L')
+    let (x, y) = r.point(100.0, 50.0, 2.0)
+    assert x == 101.0 && y == 44.0
+    assert r.next_op() is .None
+}
+
+test "capital folds letters and umlauts but keeps sharp s and signs" {
+    assert capital('a') == 'A'
+    assert capital('z') == 'Z'
+    assert capital('\u{fc}') == '\u{dc}'
+    assert capital('\u{df}') == '\u{df}'
+    assert capital('\u{f7}') == '\u{f7}'
+    assert capital('7') == '7'
+}
+
+test "every glyph program is readable and stays inside its box" {
+    for c in USED.chars() {
+        let drawing: Glyph = glyph(c)
+        let r: Reader = Reader { path: drawing.path, at: 0 }
+        let ops: u64 = 0
+        while r.next_op() is .Some(op) {
+            ops += 1
+            assert op == 'M' || op == 'L' || op == 'Q' || op == 'O' || op == '.'
+            let pairs: u64 = if op == 'Q' || op == 'O' { 2 } else { 1 }
+            for _ in 0..pairs {
+                let x: f32 = r.number()
+                let y: f32 = r.number()
+                assert x >= -0.5 && x <= drawing.wide + 1.0
+                assert y >= -2.0 && y <= 12.0
+            }
+        }
+        assert ops > 0 || c == ' '
+    }
+}
+
+test "width grows with text and size and ignores letter case" {
+    assert width("", 20.0) == 0.0
+    assert width("AB", 20.0) > width("A", 20.0)
+    assert (width("AB", 40.0) - width("AB", 20.0) * 2.0).abs() < 0.001
+    assert width("gurr", 20.0) == width("GURR", 20.0)
+}
+
+test "alignment shifts the text by its width" {
+    let left: draw.List = draw.List.new()
+    let right: draw.List = draw.List.new()
+    write(mut left, "H", 100.0, 100.0, 20.0, 3.0, draw.palette.INK, .Left)
+    write(mut right, "H", 100.0, 100.0, 20.0, 3.0, draw.palette.INK, .Right)
+    let shift: f32 = std.f32.from_bits(left.words[2]) - std.f32.from_bits(right.words[2])
+    assert (shift - width("H", 20.0)).abs() < 0.001
+}
+
+test "rimmed text is stroked twice" {
+    let l: draw.List = draw.List.new()
+    write_rimmed(mut l, "I", 0.0, 0.0, 10.0, 2.0, draw.palette.CREAM, draw.palette.INK, .Left)
+    let strokes: u64 = 0
+    for w in l.words { if w == draw.OP_STROKE { strokes += 1 } }
+    assert strokes == 2
+}

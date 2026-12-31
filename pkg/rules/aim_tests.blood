@@ -1,0 +1,43 @@
+namespace rules
+
+// What a roll touches first, and what the sight promises.
+
+test "of two pigeons in one place the one painted last is hit" {
+    let w = quiet(1)
+    let behind = place(mut w, .Near, .Street, .Fly, 640.0, 300.0)
+    let front = place(mut w, .Near, .Street, .Fly, 640.0, 300.0)
+    World.step(mut w, shoot(640.0, 300.0), 0.0)
+    assert w.birds[front].pose == .Stuffed && w.birds[behind].pose == .Fly
+}
+
+test "a flyer covers the pigeon that peeks out behind it" {
+    let w = quiet(1)
+    let flyer = place(mut w, .Near, .Street, .Fly, 560.0, 440.0)
+    let peeker = perch_bird(mut w, .Street, Perch { plane: .Near, x: 560.0 + w.cam, top: 476.0 }, 1.0)
+    World.step(mut w, shoot(560.0, 440.0), 0.0)
+    assert w.birds[flyer].pose == .Stuffed && w.birds[peeker].pose == .Peek
+}
+
+test "the sight lights up over pigeons and props that pay" {
+    let w = quiet(1)
+    let _ = place(mut w, .Near, .Street, .Fly, 640.0, 300.0)
+    assert w.aims_at(640.0, 300.0)
+    assert w.aims_at(540.0, 470.0)
+    assert !w.aims_at(640.0, 600.0)
+}
+
+test "the sight stays cold over the dove, even with a rebel right behind her" {
+    let w = quiet(1)
+    let _ = place(mut w, .Mid, .Street, .Fly, 640.0, 300.0)
+    let _ = place(mut w, .Near, .Dove, .Fly, 640.0, 300.0)
+    assert !w.aims_at(640.0, 300.0)
+}
+
+test "the sight ignores pigeons that have had their roll and props that are used up" {
+    let w = quiet(1)
+    let i = place(mut w, .Near, .Street, .Fly, 640.0, 300.0)
+    w.birds[i].pose = .Stuffed
+    w.props[2].uses = 0
+    assert !w.aims_at(640.0, 300.0)
+    assert !w.aims_at(540.0, 470.0)
+}

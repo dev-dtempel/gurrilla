@@ -1,0 +1,82 @@
+namespace gurrilla
+
+// Paints a picture: the town from back to front, then whatever the screen puts on top.
+
+pub fn App.record_layers(mut a: App) {
+    a.frame.clear()
+    scene.record_layers(mut a.frame)
+}
+
+pub fn App.paint(mut a: App) {
+    a.frame.clear()
+    a.paint_town()
+    match a.screen {
+        .Title => a.paint_title()
+        .Round => a.paint_hud()
+        .Pause => a.paint_pause()
+        .Name => a.paint_name()
+        .Result => a.paint_result()
+    }
+    if a.screen == .Round { a.paint_banner() }
+    a.paint_signs()
+    a.paint_curtain()
+    a.paint_sight()
+}
+
+fn App.paint_town(mut a: App) {
+    let dusk: f32 = a.dusk()
+    let cam: f32 = a.shaken_cam()
+    scene.draw_sky(mut a.frame, a.view_w, cam, dusk, a.clock)
+    let planes: [rules.Plane; 3] = [.Far, .Mid, .Near]
+    for plane in planes {
+        for b in a.world.birds {
+            if b.plane == plane && b.pose == .Peek { flock.draw_bird(mut a.frame, b, cam, dusk) }
+        }
+        scene.draw_plane(mut a.frame, plane, a.view_w, cam, dusk, a.clock)
+        scene.draw_props(mut a.frame, plane, a.world.props, cam, dusk, a.clock)
+        for b in a.world.birds {
+            if b.plane == plane && b.pose != .Peek { flock.draw_bird(mut a.frame, b, cam, dusk) }
+        }
+    }
+    scene.draw_air(mut a.frame, a.view_w, dusk, a.clock)
+    if a.screen != .Name && a.screen != .Result {
+        flock.draw_cannon(mut a.frame, a.view_w, a.x, std.f32.min(a.y, 690.0), a.fx.recoil(), a.world.free > 0.0)
+    }
+    a.fx.draw(mut a.frame)
+}
+
+/// How far the evening has come: 0 is the golden hour, 1 the night.
+fn App.dusk(a: App) -> f32 {
+    if a.screen == .Title { return 0.12 }
+    let t: f32 = std.f32.clamp((a.world.elapsed - 10.0) / 74.0, 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn App.shaken_cam(a: App) -> f32 {
+    if a.calm { return a.world.cam }
+    let push: f32 = std.f32.sin(a.clock * 71.0) * a.fx.shake()
+    std.f32.clamp(a.world.cam + push, 0.0, std.f32.max(0.0, rules.WORLD_W - a.view_w))
+}
+
+fn App.paint_signs(mut a: App) {
+    for s in a.signs() {
+        let is_struck: bool = if a.struck is .Some(act) { act == s.act } else { false }
+        let t: f32 = STRIKE_S - a.strike_left
+        let swing: f32 = if is_struck { std.f32.sin(t * 30.0) * 0.09 * (1.0 - t / STRIKE_S) } else { std.f32.sin(a.clock * 1.3 + s.x) * 0.006 }
+        s.draw(mut a.frame, swing, !a.touch && s.covers(a.x, a.y))
+    }
+}
+
+/// Opens every screen from the dark.
+fn App.paint_curtain(mut a: App) {
+    let closed: f32 = 1.0 - a.since / 0.3
+    if closed > 0.0 && a.screen != .Pause && a.screen != .Name { a.veil(closed * 0.85) }
+}
+
+fn App.paint_sight(mut a: App) {
+    if a.touch || !a.pointed { return }
+    let aiming: bool = a.screen == .Round || a.screen == .Title
+    let hot: bool = a.sign_at(a.x, a.y).is_some() || (aiming && a.world.aims_at(a.x, a.y))
+    let rolls: u32 = if a.screen == .Round && a.world.free <= 0.0 { a.world.rolls } else { rules.BAG }
+    flock.draw_sight(mut a.frame, a.x, a.y, rolls, hot, a.clock)
+}
